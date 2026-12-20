@@ -33,7 +33,7 @@ export const UserSchema = new Schema<IUserDoc>(
     savedPlaces: [
       {
         type: Schema.Types.ObjectId,
-        ref: 'Place',
+        ref: 'SavedPlace',
       },
     ],
   },

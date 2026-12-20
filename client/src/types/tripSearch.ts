@@ -1,8 +1,8 @@
 export interface PickedPlace {
   name: string;
+  address?: string;
   lat: number | null;
   lng: number | null;
-  googlePlaceId?: string;
 }
 
 export interface TripSearchParams {

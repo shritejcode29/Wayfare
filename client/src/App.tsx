@@ -6,6 +6,9 @@ import AccountPage from './pages/AccountPage.tsx';
 import HomePage from './pages/HomePage.tsx';
 import LoginPage from './pages/LoginPage.tsx';
 import RegisterPage from './pages/RegisterPage.tsx';
+import MyTripsPage from './pages/MyTripsPage.tsx';
+import SavedPlacesPage from './pages/SavedPlacesPage.tsx';
+import SharedTripPage from './pages/SharedTripPage.tsx';
 
 export default function App() {
   return (
@@ -17,10 +20,11 @@ export default function App() {
             <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/trips/share/:shareToken" element={<SharedTripPage />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/account" element={<AccountPage />} />
-              <Route path="/trips" element={<AccountPage />} />
-              <Route path="/places" element={<AccountPage />} />
+              <Route path="/trips" element={<MyTripsPage />} />
+              <Route path="/places" element={<SavedPlacesPage />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

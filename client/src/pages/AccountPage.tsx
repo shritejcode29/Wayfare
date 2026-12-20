@@ -26,12 +26,24 @@ export default function AccountPage() {
         </div>
 
         <div className="mt-6 rounded-input border border-wayfare-mintBorder bg-wayfare-mintSoft p-4 text-sm font-light text-mode-trainText">
-          Saved places on profile:{' '}
+          Saved places in your account:{' '}
           <strong className="font-medium">{user?.savedPlaces.length ?? 0}</strong>. Saved trips
-          &amp; itinerary management will appear here in upcoming steps.
+          &amp; itinerary management are available in My trips.
         </div>
 
-        <div className="mt-6">
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link
+            to="/trips"
+            className="inline-flex min-h-touch items-center rounded-input border border-wayfare-mintBorder px-5 text-sm font-light text-wayfare-teal"
+          >
+            My trips
+          </Link>
+          <Link
+            to="/places"
+            className="inline-flex min-h-touch items-center rounded-input border border-wayfare-mintBorder px-5 text-sm font-light text-wayfare-teal"
+          >
+            Saved places
+          </Link>
           <Link
             to="/"
             className="inline-flex min-h-touch items-center rounded-input bg-gradient-to-r from-wayfare-teal to-wayfare-greenAccent px-5 text-sm font-light text-white shadow-sm transition-opacity hover:opacity-95"

@@ -1,5 +1,4 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createApp } from '../src/app.js';
 import { parseEnv } from '../src/config/env.js';
@@ -10,12 +9,16 @@ describe('Server foundation', () => {
   const app = createApp({ corsOrigins: ['http://localhost:5173'] });
 
   it('GET /health returns 200 with service and database status', async () => {
-    const res = await request(app).get('/health');
+    const healthApp = createApp({ corsOrigins: [], redisStatus: () => 'connected' });
+    const res = await request(healthApp).get('/health');
 
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
     expect(res.body.service).toBe('wayfare-server');
     expect(typeof res.body.database).toBe('string');
+    expect(typeof res.body.mongodb).toBe('string');
+    expect(res.body.redis).toBe('connected');
+    expect(res.body.api).toBe('ok');
     expect(typeof res.body.timestamp).toBe('string');
   });
 
@@ -39,6 +42,31 @@ describe('Server foundation', () => {
     const blocked = await request(app).get('/health').set('Origin', 'https://evil.example.com');
     expect(blocked.status).toBe(403);
     expect(blocked.body.error.code).toBe('CORS_FORBIDDEN');
+    expect(blocked.headers['access-control-allow-origin']).toBe('https://evil.example.com');
+    expect(blocked.headers['access-control-allow-credentials']).toBe('true');
+
+    const preflight = await request(app)
+      .options('/api/auth/login')
+      .set('Origin', 'https://evil.example.com')
+      .set('Access-Control-Request-Method', 'POST')
+      .set('Access-Control-Request-Headers', 'content-type');
+    expect(preflight.status).toBe(204);
+    expect(preflight.headers['access-control-allow-origin']).toBe('https://evil.example.com');
+  });
+
+  it('allows both localhost variants in development, even with custom CORS origins', () => {
+    const parsed = parseEnv({
+      NODE_ENV: 'development',
+      CORS_ORIGIN: 'https://wayfare.example.com',
+      JWT_ACCESS_SECRET: 'test-access-secret-123456',
+      JWT_REFRESH_SECRET: 'test-refresh-secret-123456',
+    });
+
+    expect(parsed.CORS_ORIGIN).toEqual([
+      'https://wayfare.example.com',
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ]);
   });
 
   it('formats ZodError and AppError consistently in errorHandler', async () => {
@@ -78,6 +106,16 @@ describe('Server foundation', () => {
 
     expect(parsed.PORT).toBe(5050);
     expect(parsed.NODE_ENV).toBe('development');
-    expect(parsed.CORS_ORIGIN).toEqual(['http://localhost:5173', 'https://wayfare.example.com']);
+    expect(parsed.CORS_ORIGIN).toEqual([
+      'http://localhost:5173',
+      'https://wayfare.example.com',
+      'http://127.0.0.1:5173',
+    ]);
+  });
+
+  it('reports missing required environment variables with setup instructions', () => {
+    expect(() => parseEnv({})).toThrow(
+      'Set the required values in server/.env (copy server/.env.example to get started).',
+    );
   });
 });

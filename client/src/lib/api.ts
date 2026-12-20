@@ -1,4 +1,4 @@
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? '';
 
 export interface ApiErrorPayload {
   error?: {
@@ -20,13 +20,24 @@ export class ApiError extends Error {
   }
 }
 
+async function fetchWithNetworkError(input: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(input, init);
+  } catch (error) {
+    if (error instanceof TypeError) {
+      throw new ApiError('Cannot reach the server. Is it running?', 0, 'NETWORK_ERROR');
+    }
+    throw error;
+  }
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { skipRefresh?: boolean } = {},
 ): Promise<T> {
   const { skipRefresh = false, headers, ...rest } = options;
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
+  const response = await fetchWithNetworkError(`${API_BASE_URL}${path}`, {
     ...rest,
     credentials: 'include',
     headers: {
@@ -36,7 +47,7 @@ export async function apiRequest<T>(
   });
 
   if (response.status === 401 && !skipRefresh && path !== '/api/auth/refresh') {
-    const refreshResponse = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
+    const refreshResponse = await fetchWithNetworkError(`${API_BASE_URL}/api/auth/refresh`, {
       method: 'POST',
       credentials: 'include',
     });

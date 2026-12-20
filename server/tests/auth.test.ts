@@ -1,6 +1,5 @@
 import { Types } from 'mongoose';
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { AuthService, type StoredUser, type UserStore } from '../src/services/auth.service.js';
 

@@ -24,3 +24,15 @@ export function validateQuery(schema: ZodTypeAny) {
     }
   };
 }
+
+/** Validates req.params against a Zod schema and stores the parsed object on res.locals. */
+export function validateParams(schema: ZodTypeAny) {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      res.locals.validatedParams = await schema.parseAsync(req.params);
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}

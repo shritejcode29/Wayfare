@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
+import { logger } from '../utils/logger.js';
 
 /** Operational HTTP error with an explicit status code and error code. */
 export class AppError extends Error {
@@ -31,7 +32,7 @@ export function errorHandler(
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Request validation failed',
-        details: err.errors.map((issue) => ({
+        details: err.issues.map((issue) => ({
           path: issue.path.join('.'),
           message: issue.message,
         })),
@@ -61,7 +62,13 @@ export function errorHandler(
     return;
   }
 
-  console.error('[error]', err);
+  logger.error('Unhandled request error', {
+    requestId: res.locals.requestId,
+    method: _req.method,
+    path: _req.path,
+    error: err instanceof Error ? err.message : String(err),
+    stack: err instanceof Error ? err.stack : undefined,
+  });
   res.status(500).json({
     error: {
       code: 'INTERNAL_ERROR',

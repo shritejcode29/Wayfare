@@ -1,11 +1,10 @@
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { InMemoryCacheService } from '../src/services/cache.service.js';
 import { type FetchLike, MapsService } from '../src/services/maps.service.js';
 
 function createMockFetch(payload: unknown, status = 200) {
-  return vi.fn<FetchLike>(async () => {
+  return jest.fn<FetchLike>(async () => {
     return new Response(JSON.stringify(payload), {
       status,
       headers: { 'Content-Type': 'application/json' },
@@ -22,6 +21,7 @@ describe('Step 4: Maps service and POST /api/maps/leg', () => {
 
   it('calls Google Routes API, maps travel modes, and serves subsequent identical requests from cache', async () => {
     const cache = new InMemoryCacheService();
+    const cacheWrite = jest.spyOn(cache, 'set');
     const fetchMock = createMockFetch({
       routes: [
         {
@@ -47,6 +47,7 @@ describe('Step 4: Maps service and POST /api/maps/leg', () => {
       cached: false,
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(cacheWrite.mock.calls[0]?.[2]).toBe(900);
 
     const requestInit = fetchMock.mock.calls[0]?.[1];
     expect(JSON.parse(String(requestInit?.body)).travelMode).toBe('DRIVE');

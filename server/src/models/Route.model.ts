@@ -29,8 +29,8 @@ export const RouteSchema = new Schema<IRoute>(
       required: true,
       min: 0,
       validate: {
-        validator(this: IRoute, value: number) {
-          return value >= this.totalFareMin;
+        validator(value: number) {
+          return value >= Number(this.get('totalFareMin'));
         },
         message: 'totalFareMax must be greater than or equal to totalFareMin',
       },

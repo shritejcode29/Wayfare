@@ -14,3 +14,18 @@
     color: #1b1f23;
   }
 }
+
+.wayfare-map-pin {
+  border: 0;
+  background: transparent;
+}
+
+.wayfare-map-pin span {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  background: #0f766e;
+  box-shadow: 0 1px 5px rgb(0 0 0 / 35%);
+}

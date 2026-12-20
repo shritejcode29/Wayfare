@@ -1,5 +1,4 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { DEFAULT_FARE_CONFIGS } from '../src/scripts/seedData.js';
 import { buildFareConfigMap, computeLegMetrics } from '../src/services/fareEngine.service.js';

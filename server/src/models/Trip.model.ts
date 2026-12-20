@@ -11,9 +11,11 @@ export interface ITripDoc {
   travellers: number;
   budget: number;
   selectedRoute: IRoute;
+  routeDay: number;
   itinerary: IItineraryDay[];
   addedPlaces: IPlace[];
   estimatedTotal: IEstimatedTotal;
+  shareToken?: string;
 }
 
 const ItineraryDaySchema = new Schema<IItineraryDay>(
@@ -88,6 +90,12 @@ export const TripSchema = new Schema<ITripDoc>(
       type: RouteSchema,
       required: true,
     },
+    routeDay: {
+      type: Number,
+      required: true,
+      min: 1,
+      default: 1,
+    },
     itinerary: {
       type: [ItineraryDaySchema],
       default: [],
@@ -100,6 +108,10 @@ export const TripSchema = new Schema<ITripDoc>(
       type: EstimatedTotalSchema,
       required: true,
     },
+    shareToken: {
+      type: String,
+      minlength: 32,
+    },
   },
   {
     timestamps: true,
@@ -109,6 +121,7 @@ export const TripSchema = new Schema<ITripDoc>(
 TripSchema.index({ user: 1, createdAt: -1 });
 TripSchema.index({ user: 1, date: 1 });
 TripSchema.index({ 'from.name': 1, 'to.name': 1 });
+TripSchema.index({ shareToken: 1 }, { unique: true, sparse: true });
 
 export type TripDocument = HydratedDocument<ITripDoc>;
 export const TripModel = model<ITripDoc>('Trip', TripSchema);

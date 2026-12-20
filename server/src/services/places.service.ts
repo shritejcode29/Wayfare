@@ -47,7 +47,7 @@ interface GooglePlacesNearbyResponse {
 }
 
 const GOOGLE_PLACES_NEARBY_ENDPOINT = 'https://places.googleapis.com/v1/places:searchNearby';
-const CACHE_TTL_SECONDS = 3600;
+const CACHE_TTL_SECONDS = 300;
 const INCLUDED_TYPES = ['tourist_attraction', 'restaurant', 'cafe', 'park', 'museum'];
 
 function classifyPlaceCategory(

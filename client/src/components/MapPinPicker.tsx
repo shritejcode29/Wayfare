@@ -1,139 +1,105 @@
+import { divIcon, type LatLngTuple, type Marker as LeafletMarker } from 'leaflet';
 import { useEffect, useRef, useState } from 'react';
-import { GOOGLE_MAPS_API_KEY, loadGoogleMaps } from '../lib/googleMaps.ts';
+import { MapContainer, Marker, Popup, TileLayer, useMapEvents } from 'react-leaflet';
+import { reverseGeocode } from '../lib/geocode.ts';
 import type { PickedPlace } from '../types/tripSearch.ts';
 
 interface MapPinPickerProps {
+  label: string;
   value: PickedPlace;
   onPick: (place: PickedPlace) => void;
   onClose: () => void;
 }
 
-const DEFAULT_CENTER = { lat: 19.1334, lng: 72.9133 }; // IIT Bombay, Powai
+interface MapEventsProps {
+  onMapClick: (position: LatLngTuple) => void;
+}
 
-export default function MapPinPicker({ value, onPick, onClose }: MapPinPickerProps) {
-  const mapContainerRef = useRef<HTMLDivElement | null>(null);
-  const onPickRef = useRef(onPick);
-  onPickRef.current = onPick;
+const MAHARASHTRA_CENTER: LatLngTuple = [19.7515, 75.7139];
+const pinIcon = divIcon({
+  className: 'wayfare-map-pin',
+  html: '<span aria-hidden="true"></span>',
+  iconSize: [24, 24],
+  iconAnchor: [12, 12],
+});
 
-  const [mapError, setMapError] = useState<string | null>(null);
-  const [manualLat, setManualLat] = useState(
-    value.lat !== null ? String(value.lat) : String(DEFAULT_CENTER.lat),
+function MapEvents({ onMapClick }: MapEventsProps) {
+  useMapEvents({
+    click(event) {
+      onMapClick([event.latlng.lat, event.latlng.lng]);
+    },
+  });
+  return null;
+}
+
+export default function MapPinPicker({ label, value, onPick, onClose }: MapPinPickerProps) {
+  const [pin, setPin] = useState<LatLngTuple | null>(() =>
+    value.lat !== null && value.lng !== null ? [value.lat, value.lng] : null,
   );
-  const [manualLng, setManualLng] = useState(
-    value.lng !== null ? String(value.lng) : String(DEFAULT_CENTER.lng),
-  );
-
-  const initialLat = value.lat ?? DEFAULT_CENTER.lat;
-  const initialLng = value.lng ?? DEFAULT_CENTER.lng;
+  const [lookupStatus, setLookupStatus] = useState('');
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const requestId = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
+  const markerRef = useRef<LeafletMarker | null>(null);
 
   useEffect(() => {
-    if (!GOOGLE_MAPS_API_KEY || !mapContainerRef.current) return;
+    setPin(value.lat !== null && value.lng !== null ? [value.lat, value.lng] : null);
+    setLookupStatus('');
+    setLookupError(null);
+  }, [value.lat, value.lng]);
 
-    let cancelled = false;
-    let mapClickListener: google.maps.MapsEventListener | undefined;
-    let markerDragListener: google.maps.MapsEventListener | undefined;
+  useEffect(
+    () => () => {
+      activeRequest.current?.abort();
+    },
+    [],
+  );
 
-    void loadGoogleMaps(GOOGLE_MAPS_API_KEY)
-      .then((g) => {
-        if (cancelled || !mapContainerRef.current) return;
+  const lookupPin = (position: LatLngTuple) => {
+    setPin(position);
+    setLookupError(null);
+    setLookupStatus('Looking up this place…');
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const currentRequestId = ++requestId.current;
 
-        const center = { lat: initialLat, lng: initialLng };
-        const map = new g.maps.Map(mapContainerRef.current, {
-          center,
-          zoom: 14,
-          mapTypeControl: false,
-          streetViewControl: false,
-          fullscreenControl: false,
-        });
-
-        const marker = new g.maps.Marker({
-          position: center,
-          map,
-          draggable: true,
-          title: 'Drag to pin exact destination',
-        });
-
-        const geocoder = new g.maps.Geocoder();
-
-        const updateFromCoords = async (lat: number, lng: number) => {
-          setManualLat(lat.toFixed(6));
-          setManualLng(lng.toFixed(6));
-
-          try {
-            const response = await geocoder.geocode({ location: { lat, lng } });
-            const topResult = response.results?.[0];
-            onPickRef.current({
-              name: topResult?.formatted_address ?? `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-              lat,
-              lng,
-              googlePlaceId: topResult?.place_id,
-            });
-          } catch {
-            onPickRef.current({
-              name: `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
-              lat,
-              lng,
-            });
-          }
+    void reverseGeocode(position[0], position[1], controller.signal)
+      .then((place) => {
+        if (requestId.current !== currentRequestId) return;
+        const selected: PickedPlace = {
+          name: place.name,
+          address: place.address,
+          lat: position[0],
+          lng: position[1],
         };
-
-        markerDragListener = marker.addListener('dragend', () => {
-          const pos = marker.getPosition();
-          if (pos) {
-            void updateFromCoords(pos.lat(), pos.lng());
-          }
-        });
-
-        mapClickListener = map.addListener('click', (event: google.maps.MapMouseEvent) => {
-          if (!event.latLng) return;
-          marker.setPosition(event.latLng);
-          void updateFromCoords(event.latLng.lat(), event.latLng.lng());
-        });
+        setLookupStatus(`${place.name}${place.address ? ` · ${place.address}` : ''}`);
+        onPick(selected);
       })
-      .catch((err) => {
-        if (!cancelled) {
-          setMapError(err instanceof Error ? err.message : 'Unable to load Google Maps');
-        }
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || requestId.current !== currentRequestId) return;
+        setLookupStatus('');
+        setLookupError(
+          error instanceof Error
+            ? error.message
+            : 'Could not identify this place. Try another pin.',
+        );
       });
-
-    return () => {
-      cancelled = true;
-      mapClickListener?.remove();
-      markerDragListener?.remove();
-    };
-  }, [initialLat, initialLng]);
-
-  const applyManualPin = () => {
-    const parsedLat = Number.parseFloat(manualLat);
-    const parsedLng = Number.parseFloat(manualLng);
-    if (
-      !Number.isFinite(parsedLat) ||
-      !Number.isFinite(parsedLng) ||
-      parsedLat < -90 ||
-      parsedLat > 90 ||
-      parsedLng < -180 ||
-      parsedLng > 180
-    ) {
-      setMapError('Enter valid coordinates (lat -90..90, lng -180..180).');
-      return;
-    }
-
-    setMapError(null);
-    onPick({
-      name: value.name.trim() || `${parsedLat.toFixed(5)}, ${parsedLng.toFixed(5)}`,
-      lat: parsedLat,
-      lng: parsedLng,
-      googlePlaceId: value.googlePlaceId,
-    });
   };
 
+  const center: LatLngTuple =
+    value.lat !== null && value.lng !== null ? [value.lat, value.lng] : MAHARASHTRA_CENTER;
+
   return (
-    <div className="mt-4 rounded-card border border-wayfare-mintBorder bg-wayfare-mintSoft/70 p-4">
+    <section
+      aria-label={`${label} map picker`}
+      className="mt-4 rounded-card border border-wayfare-mintBorder bg-wayfare-mintSoft/70 p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h3 className="text-sm font-medium text-wayfare-text">Pin exact destination on map</h3>
+          <h3 className="text-sm font-medium text-wayfare-text">Choose {label} on the map</h3>
           <p className="text-xs font-light text-wayfare-textSecondary">
-            Drag the marker or click anywhere on the map to capture exact coordinates.
+            Click the map or drag the pin. We’ll look up its place name and address.
           </p>
         </div>
         <button
@@ -145,47 +111,50 @@ export default function MapPinPicker({ value, onPick, onClose }: MapPinPickerPro
         </button>
       </div>
 
-      {GOOGLE_MAPS_API_KEY && !mapError ? (
-        <div
-          ref={mapContainerRef}
-          className="mt-3 h-64 w-full overflow-hidden rounded-input border border-wayfare-mintBorder bg-wayfare-surface"
+      <MapContainer
+        center={center}
+        zoom={value.lat !== null && value.lng !== null ? 14 : 6}
+        scrollWheelZoom={false}
+        className="mt-3 h-72 w-full overflow-hidden rounded-input border border-wayfare-mintBorder"
+      >
+        <TileLayer
+          attribution="© OpenStreetMap contributors"
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-      ) : (
-        <div className="mt-3 rounded-input border border-wayfare-mintBorder bg-wayfare-surface p-4 text-xs font-light text-wayfare-textSecondary">
-          <p className="font-normal text-mode-trainText">
-            {mapError ??
-              'Add VITE_GOOGLE_MAPS_API_KEY in client/.env (domain-restricted) to enable the interactive map & draggable marker.'}
-          </p>
-          <p className="mt-1">
-            You can still enter or adjust coordinates directly below to test pinning:
-          </p>
-          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              type="text"
-              aria-label="Latitude"
-              value={manualLat}
-              onChange={(e) => setManualLat(e.target.value)}
-              placeholder="Latitude"
-              className="min-h-touch rounded-input border border-wayfare-border px-3 text-xs text-wayfare-text"
-            />
-            <input
-              type="text"
-              aria-label="Longitude"
-              value={manualLng}
-              onChange={(e) => setManualLng(e.target.value)}
-              placeholder="Longitude"
-              className="min-h-touch rounded-input border border-wayfare-border px-3 text-xs text-wayfare-text"
-            />
-            <button
-              type="button"
-              onClick={applyManualPin}
-              className="min-h-touch rounded-input bg-wayfare-greenAccent px-3 text-xs font-light text-white hover:opacity-95"
-            >
-              Pin coordinates
-            </button>
-          </div>
-        </div>
+        <MapEvents onMapClick={lookupPin} />
+        {pin && (
+          <Marker
+            ref={markerRef}
+            position={pin}
+            icon={pinIcon}
+            draggable
+            eventHandlers={{
+              dragend() {
+                const position = markerRef.current?.getLatLng();
+                if (position) lookupPin([position.lat, position.lng]);
+              },
+            }}
+          >
+            {value.name && value.lat === pin[0] && value.lng === pin[1] && (
+              <Popup>
+                <strong>{value.name}</strong>
+                {value.address && <div>{value.address}</div>}
+              </Popup>
+            )}
+          </Marker>
+        )}
+      </MapContainer>
+
+      {lookupStatus && (
+        <p role="status" className="mt-2 text-xs text-mode-trainText">
+          {lookupStatus}
+        </p>
       )}
-    </div>
+      {lookupError && (
+        <p role="alert" className="mt-2 text-xs text-wayfare-amberText">
+          {lookupError}
+        </p>
+      )}
+    </section>
   );
 }

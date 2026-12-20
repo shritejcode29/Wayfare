@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { logger } from '../utils/logger.js';
 
 const READY_STATE_LABELS: Record<number, string> = {
   0: 'disconnected',
@@ -18,11 +19,14 @@ export async function connectDatabase(mongoUri: string): Promise<boolean> {
     await mongoose.connect(mongoUri, {
       serverSelectionTimeoutMS: 5000,
     });
-    console.log(`[db] Connected to MongoDB (${getDatabaseStatus()})`);
+    logger.info('Connected to MongoDB', { status: getDatabaseStatus() });
     return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown MongoDB error';
-    console.warn(`[db] MongoDB connection failed: ${message}`);
+    logger.error(
+      'MongoDB connection failed. Start MongoDB with `docker compose up -d mongodb` or check MONGODB_URI.',
+      { error: message },
+    );
     return false;
   }
 }

@@ -19,6 +19,9 @@ build/
 # Test coverage & caches
 coverage/
 */coverage/
+test-results/
+playwright-report/
+blob-report/
 .vite/
 */.vite/
 *.tsbuildinfo

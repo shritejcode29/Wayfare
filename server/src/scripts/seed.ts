@@ -2,7 +2,13 @@ import crypto from 'node:crypto';
 import 'dotenv/config';
 import { connectDatabase, disconnectDatabase } from '../config/db.js';
 import { parseEnv } from '../config/env.js';
-import { FareConfigModel, PlaceModel, TripModel, UserModel } from '../models/index.js';
+import {
+  FareConfigModel,
+  PlaceModel,
+  SavedPlaceModel,
+  TripModel,
+  UserModel,
+} from '../models/index.js';
 import { buildSampleTripPayload, DEFAULT_FARE_CONFIGS, SAMPLE_PLACES } from './seedData.js';
 
 function createRandomPasswordHash(): string {
@@ -22,14 +28,12 @@ export async function seedDatabase(): Promise<void> {
     );
   }
 
-  const savedPlaceIds: string[] = [];
   for (const place of Object.values(SAMPLE_PLACES)) {
-    const doc = await PlaceModel.findOneAndUpdate(
+    await PlaceModel.findOneAndUpdate(
       { name: place.name, lat: place.lat, lng: place.lng },
       { $set: place },
       { upsert: true, new: true, runValidators: true },
     );
-    savedPlaceIds.push(doc._id.toString());
   }
 
   const demoUser = await UserModel.findOneAndUpdate(
@@ -40,22 +44,40 @@ export async function seedDatabase(): Promise<void> {
         email: 'demo@wayfare.app',
         passwordHash: createRandomPasswordHash(),
       },
-      $addToSet: {
-        savedPlaces: { $each: savedPlaceIds },
-      },
     },
     { upsert: true, new: true, runValidators: true },
   );
 
+  const savedPlaceIds: string[] = [];
+  for (const place of Object.values(SAMPLE_PLACES)) {
+    const savedPlace = await SavedPlaceModel.findOneAndUpdate(
+      { user: demoUser._id, name: place.name, lat: place.lat, lng: place.lng },
+      { $set: place },
+      { upsert: true, new: true, runValidators: true },
+    );
+    savedPlaceIds.push(savedPlace._id.toString());
+  }
+  await UserModel.findByIdAndUpdate(demoUser._id, { $set: { savedPlaces: savedPlaceIds } });
+
   const sampleTrip = buildSampleTripPayload(demoUser._id.toString());
 
+  const existingTrip = await TripModel.findOne({
+    user: demoUser._id,
+    'from.name': sampleTrip.from.name,
+    'to.name': sampleTrip.to.name,
+  });
   await TripModel.findOneAndUpdate(
     {
       user: demoUser._id,
       'from.name': sampleTrip.from.name,
       'to.name': sampleTrip.to.name,
     },
-    { $set: sampleTrip },
+    {
+      $set: {
+        ...sampleTrip,
+        shareToken: existingTrip?.shareToken ?? crypto.randomBytes(24).toString('hex'),
+      },
+    },
     { upsert: true, new: true, runValidators: true },
   );
 

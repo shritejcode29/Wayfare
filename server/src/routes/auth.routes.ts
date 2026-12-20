@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import type { Store } from 'express-rate-limit';
 import { createAuthController } from '../controllers/auth.controller.js';
 import { createRequireAuth } from '../middleware/auth.middleware.js';
 import {
@@ -13,6 +14,7 @@ export interface AuthRouterOptions {
   authService: AuthService;
   isProduction: boolean;
   rateLimit?: AuthRateLimitOptions;
+  rateLimitStore?: Store;
 }
 
 /** Builds /api/auth router with rate limiting, Zod validation, and JWT auth middleware. */
@@ -20,11 +22,12 @@ export function createAuthRouter({
   authService,
   isProduction,
   rateLimit,
+  rateLimitStore,
 }: AuthRouterOptions): Router {
   const router = Router();
   const controller = createAuthController(authService, isProduction);
   const requireAuth = createRequireAuth(authService);
-  const authLimiter = createAuthRateLimiter(rateLimit);
+  const authLimiter = createAuthRateLimiter(rateLimit, rateLimitStore);
 
   router.use(authLimiter);
 

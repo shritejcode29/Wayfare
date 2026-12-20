@@ -1,5 +1,4 @@
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { InMemoryCacheService } from '../src/services/cache.service.js';
 import type { FetchLike } from '../src/services/maps.service.js';
@@ -26,9 +25,10 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
 
   it('samples corridor points, deduplicates, classifies categories, ranks by rating+distance, and caches', async () => {
     const cache = new InMemoryCacheService();
+    const cacheWrite = jest.spyOn(cache, 'set');
     let callCount = 0;
 
-    const mockFetch = vi.fn<FetchLike>(async () => {
+    const mockFetch = jest.fn<FetchLike>(async () => {
       callCount++;
       // Return overlapping duplicate Powai Lake across sample calls plus distinct stops
       return new Response(
@@ -87,6 +87,7 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
     expect(first.body.cached).toBe(false);
     expect(first.body.sampledPointsCount).toBe(4);
     expect(callCount).toBe(4);
+    expect(cacheWrite.mock.calls[0]?.[2]).toBe(300);
 
     // Deduplicated to 4 unique places despite 4 sample queries returning overlaps
     expect(first.body.places).toHaveLength(4);
@@ -113,7 +114,7 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
   it('validates query params and handles missing key or upstream errors', async () => {
     const noKeyApp = createApp({
       corsOrigins: ['http://localhost:5173'],
-      placesService: new PlacesService(undefined, new InMemoryCacheService(), vi.fn()),
+      placesService: new PlacesService(undefined, new InMemoryCacheService(), jest.fn()),
     });
 
     const badQuery = await request(noKeyApp).get('/api/places/along-route');
@@ -131,7 +132,7 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
       placesService: new PlacesService(
         'test-key',
         new InMemoryCacheService(),
-        vi.fn<FetchLike>(async () => new Response('Server error', { status: 500 })),
+        jest.fn<FetchLike>(async () => new Response('Server error', { status: 500 })),
       ),
     });
 

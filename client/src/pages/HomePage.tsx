@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import ExploreAlongWayCard from '../components/ExploreAlongWayCard.tsx';
 import RouteCard from '../components/RouteCard.tsx';
 import RouteMapCard from '../components/RouteMapCard.tsx';
 import SearchBar from '../components/SearchBar.tsx';
 import TripPlannerPanel from '../components/TripPlannerPanel.tsx';
-import { EXPLORE_ALONG_THE_WAY, INITIAL_SAMPLE_ROUTES } from '../data/sampleRoutes.ts';
+import { EXPLORE_ALONG_THE_WAY } from '../data/sampleRoutes.ts';
 import { apiRequest } from '../lib/api.ts';
+import { streamAiRequest, type AiPlanFields } from '../lib/ai.ts';
 import { encodePolyline } from '../lib/polyline.ts';
 import type {
   AlongRoutePlacesResponse,
@@ -28,8 +29,8 @@ const FILTER_CHIPS: readonly FilterChip[] = [
 ];
 
 const INITIAL_SEARCH: TripSearchParams = {
-  from: { name: 'Pune', lat: 18.5204, lng: 73.8567 },
-  to: { name: 'IIT Bombay, Powai, Mumbai', lat: 19.1334, lng: 72.9133 },
+  from: { name: '', lat: null, lng: null },
+  to: { name: '', lat: null, lng: null },
   date: '2027-01-12',
   travellers: 2,
   budget: 1000,
@@ -50,7 +51,7 @@ function buildRoutePolyline(route: ScoredRoute | null): string {
 
 export default function HomePage() {
   const [searchParams, setSearchParams] = useState<TripSearchParams>(INITIAL_SEARCH);
-  const [routes, setRoutes] = useState<ScoredRoute[]>(INITIAL_SAMPLE_ROUTES);
+  const [routes, setRoutes] = useState<ScoredRoute[]>([]);
   const [selectedIndex, setSelectedIndex] = useState<number>(0);
   const [activeFilter, setActiveFilter] = useState<FilterChip | null>(null);
 
@@ -62,6 +63,14 @@ export default function HomePage() {
   } | null>(null);
   const [recalcError, setRecalcError] = useState<string | null>(null);
   const [budgetWarningsByRoute, setBudgetWarningsByRoute] = useState<Record<number, boolean>>({});
+  const [searchFormKey, setSearchFormKey] = useState(0);
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiPlanText, setAiPlanText] = useState('');
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [loadingAiPlan, setLoadingAiPlan] = useState(false);
+  const [routeExplanation, setRouteExplanation] = useState('');
+  const [explanationError, setExplanationError] = useState<string | null>(null);
+  const [loadingExplanation, setLoadingExplanation] = useState(false);
 
   // Off by default: no extra /api/places/along-route calls until toggled ON
   const [showExplore, setShowExplore] = useState(false);
@@ -71,6 +80,16 @@ export default function HomePage() {
   const [addedPlaces, setAddedPlaces] = useState<ExplorePlace[]>([]);
 
   const handleSearch = async (params: TripSearchParams) => {
+    if (
+      params.from.lat === null ||
+      params.from.lng === null ||
+      params.to.lat === null ||
+      params.to.lng === null
+    ) {
+      setSearchError('Choose both a From and To place using search results or map pins.');
+      return;
+    }
+
     setSearchParams(params);
     setLoadingSearch(true);
     setSearchError(null);
@@ -83,16 +102,14 @@ export default function HomePage() {
         body: JSON.stringify({
           from: {
             name: params.from.name,
-            lat: params.from.lat ?? 18.5204,
-            lng: params.from.lng ?? 73.8567,
-            googlePlaceId: params.from.googlePlaceId,
+            lat: params.from.lat,
+            lng: params.from.lng,
             category: 'origin',
           },
           to: {
             name: params.to.name,
-            lat: params.to.lat ?? 19.1334,
-            lng: params.to.lng ?? 72.9133,
-            googlePlaceId: params.to.googlePlaceId,
+            lat: params.to.lat,
+            lng: params.to.lng,
             category: 'destination',
           },
           date: params.date,
@@ -109,6 +126,58 @@ export default function HomePage() {
       );
     } finally {
       setLoadingSearch(false);
+    }
+  };
+
+  const handleAiPlan = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoadingAiPlan(true);
+    setAiError(null);
+    setAiPlanText('');
+    setSearchError(null);
+    try {
+      await streamAiRequest('/api/ai/plan', { prompt: aiPrompt }, (item) => {
+        if (item.type === 'searchParams') {
+          const fields: AiPlanFields = item.data;
+          setSearchParams({
+            from: { ...fields.from },
+            to: { ...fields.to },
+            date: fields.date,
+            travellers: fields.travellers,
+            budget: fields.budget,
+          });
+          setSearchFormKey((key) => key + 1);
+        } else if (item.type === 'routes') {
+          setRoutes(item.data.routes);
+          setSelectedIndex(0);
+          setActiveFilter(null);
+          setBudgetWarningsByRoute({});
+        } else if (item.type === 'text') {
+          setAiPlanText((text) => text + item.data.text);
+        }
+      });
+    } catch (error) {
+      setAiError(error instanceof Error ? error.message : 'Unable to plan this trip.');
+    } finally {
+      setLoadingAiPlan(false);
+    }
+  };
+
+  const handleExplainRoute = async () => {
+    if (!selectedRoute || !selectedRoute.labels.includes('Recommended')) return;
+    setLoadingExplanation(true);
+    setExplanationError(null);
+    setRouteExplanation('');
+    try {
+      await streamAiRequest('/api/ai/explain', { route: selectedRoute }, (item) => {
+        if (item.type === 'text') {
+          setRouteExplanation((text) => text + item.data.text);
+        }
+      });
+    } catch (error) {
+      setExplanationError(error instanceof Error ? error.message : 'Unable to explain this route.');
+    } finally {
+      setLoadingExplanation(false);
     }
   };
 
@@ -158,6 +227,11 @@ export default function HomePage() {
   const selectedRoute = routes[selectedIndex] ?? filteredEntries[0]?.route ?? null;
   const selectedPolyline = useMemo(() => buildRoutePolyline(selectedRoute), [selectedRoute]);
 
+  useEffect(() => {
+    setRouteExplanation('');
+    setExplanationError(null);
+  }, [selectedRoute]);
+
   const fetchAlongRoutePlaces = useCallback(async (polyline: string) => {
     if (!polyline) return;
     setLoadingExplore(true);
@@ -200,8 +274,8 @@ export default function HomePage() {
     );
   };
 
-  const fromShort = searchParams.from.name.split(',')[0].trim() || searchParams.from.name;
-  const toShort = searchParams.to.name.split(',')[0].trim() || searchParams.to.name;
+  const fromShort = searchParams.from.name.split(',')[0].trim() || 'Start';
+  const toShort = searchParams.to.name.split(',')[0].trim() || 'Destination';
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
@@ -221,10 +295,56 @@ export default function HomePage() {
       </section>
 
       <SearchBar
-        initialValues={INITIAL_SEARCH}
+        key={searchFormKey}
+        initialValues={searchParams}
         loading={loadingSearch}
         onSearch={(params) => void handleSearch(params)}
       />
+
+      <section
+        aria-label="AI trip planning"
+        className="mt-4 rounded-card border border-wayfare-mintBorder bg-wayfare-surface p-5 shadow-sm sm:p-6"
+      >
+        <h2 className="text-lg font-semibold text-wayfare-text">Plan with AI</h2>
+        <p className="mt-1 text-sm text-wayfare-textSecondary">
+          Describe your trip and preferences. Check the suggested map pins before using the plan.
+        </p>
+        <form
+          onSubmit={(event) => void handleAiPlan(event)}
+          className="mt-3 flex flex-col gap-3 sm:flex-row"
+        >
+          <textarea
+            required
+            minLength={3}
+            maxLength={2000}
+            value={aiPrompt}
+            onChange={(event) => setAiPrompt(event.target.value)}
+            placeholder="Pune to IIT Bombay under 1000 rupees, I get motion sickness"
+            aria-label="Describe your trip"
+            className="min-h-20 flex-1 rounded-input border border-wayfare-border bg-wayfare-surface px-3.5 py-3 text-sm text-wayfare-text outline-none focus:border-wayfare-teal"
+          />
+          <button
+            type="submit"
+            disabled={loadingAiPlan}
+            className="min-h-touch rounded-input bg-wayfare-teal px-5 text-sm font-medium text-white disabled:opacity-60"
+          >
+            {loadingAiPlan ? 'Planning…' : 'Find routes'}
+          </button>
+        </form>
+        {aiError && (
+          <p role="alert" className="mt-3 text-sm text-wayfare-amberText">
+            {aiError}
+          </p>
+        )}
+        {aiPlanText && (
+          <p
+            aria-live="polite"
+            className="mt-3 whitespace-pre-wrap text-sm text-wayfare-textSecondary"
+          >
+            {aiPlanText}
+          </p>
+        )}
+      </section>
 
       <section
         aria-label="Route results and map"
@@ -240,6 +360,31 @@ export default function HomePage() {
               book tickets.
             </p>
           </div>
+          {selectedRoute?.labels.includes('Recommended') && (
+            <section className="rounded-input border border-wayfare-mintBorder bg-wayfare-surface p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-wayfare-text">Why this route?</h3>
+                <button
+                  type="button"
+                  disabled={loadingExplanation}
+                  onClick={() => void handleExplainRoute()}
+                  className="min-h-touch rounded-input border border-wayfare-teal px-3 text-xs font-medium text-wayfare-teal disabled:opacity-60"
+                >
+                  {loadingExplanation ? 'Explaining…' : 'Explain recommendation'}
+                </button>
+              </div>
+              {routeExplanation && (
+                <p aria-live="polite" className="mt-2 text-sm text-wayfare-textSecondary">
+                  {routeExplanation}
+                </p>
+              )}
+              {explanationError && (
+                <p role="alert" className="mt-2 text-sm text-wayfare-amberText">
+                  {explanationError}
+                </p>
+              )}
+            </section>
+          )}
 
           <div
             role="group"
@@ -303,10 +448,14 @@ export default function HomePage() {
           ) : filteredEntries.length === 0 ? (
             <div className="rounded-card border border-wayfare-mintBorder bg-wayfare-surface p-8 text-center">
               <p className="text-base font-semibold text-wayfare-text">
-                No routes match your budget filter
+                {searchParams.from.lat === null || searchParams.to.lat === null
+                  ? 'Choose both places to start your route search'
+                  : 'No routes match your budget filter'}
               </p>
               <p className="mt-1 text-sm font-light text-wayfare-textSecondary">
-                Try increasing your max budget per person or clear the active filter.
+                {searchParams.from.lat === null || searchParams.to.lat === null
+                  ? 'Search for a place or pin it on the map, then compare routes.'
+                  : 'Try increasing your max budget per person or clear the active filter.'}
               </p>
               <button
                 type="button"
@@ -366,6 +515,7 @@ export default function HomePage() {
         toName={toShort}
         date={searchParams.date}
         travellers={searchParams.travellers}
+        budget={searchParams.budget}
         selectedRoute={selectedRoute}
         addedPlaces={addedPlaces}
         onRemovePlace={(id) => setAddedPlaces((prev) => prev.filter((p) => p.id !== id))}

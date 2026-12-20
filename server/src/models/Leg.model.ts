@@ -37,8 +37,8 @@ export const LegSchema = new Schema<ILeg>(
       required: true,
       min: 0,
       validate: {
-        validator(this: ILeg, value: number) {
-          return value >= this.fareMin;
+        validator(value: number) {
+          return value >= Number(this.get('fareMin'));
         },
         message: 'fareMax must be greater than or equal to fareMin',
       },

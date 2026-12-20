@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { GOOGLE_MAPS_API_KEY, loadGoogleMaps } from '../lib/googleMaps.ts';
+import type { LatLngTuple } from 'leaflet';
+import { useEffect, useMemo } from 'react';
+import { CircleMarker, MapContainer, Popup, Polyline, TileLayer, useMap } from 'react-leaflet';
 import type { ExplorePlace, ScoredRoute } from '../types/route.ts';
 
 interface RouteMapCardProps {
@@ -8,84 +9,39 @@ interface RouteMapCardProps {
   showExplore: boolean;
 }
 
-export default function RouteMapCard({ route, explorePlaces, showExplore }: RouteMapCardProps) {
-  const mapRef = useRef<HTMLDivElement | null>(null);
-  const [mapLoadError, setMapLoadError] = useState<string | null>(null);
+interface FitRouteProps {
+  positions: LatLngTuple[];
+}
 
-  const stops = useMemo(() => {
-    if (!route || route.legs.length === 0) return [];
-    const list = [route.legs[0].fromPlace];
-    for (const leg of route.legs) {
-      list.push(leg.toPlace);
-    }
-    return list;
-  }, [route]);
+function FitRoute({ positions }: FitRouteProps) {
+  const map = useMap();
 
   useEffect(() => {
-    if (!GOOGLE_MAPS_API_KEY || !mapRef.current || stops.length === 0) return;
+    if (positions.length === 1) map.setView(positions[0], 13);
+    else if (positions.length > 1) map.fitBounds(positions, { padding: [24, 24] });
+  }, [map, positions]);
 
-    let cancelled = false;
+  return null;
+}
 
-    void loadGoogleMaps(GOOGLE_MAPS_API_KEY)
-      .then((g) => {
-        if (cancelled || !mapRef.current) return;
-
-        const map = new g.maps.Map(mapRef.current, {
-          center: { lat: stops[0].lat, lng: stops[0].lng },
-          zoom: 9,
-          mapTypeControl: false,
-          streetViewControl: false,
-        });
-
-        const bounds = new g.maps.LatLngBounds();
-        const path: google.maps.LatLngLiteral[] = [];
-
-        stops.forEach((stop, index) => {
-          const position = { lat: stop.lat, lng: stop.lng };
-          bounds.extend(position);
-          path.push(position);
-
-          new g.maps.Marker({
-            position,
-            map,
-            label: String(index + 1),
-            title: stop.name,
-          });
-        });
-
-        new g.maps.Polyline({
-          path,
-          geodesic: true,
-          strokeColor: '#0F766E',
-          strokeOpacity: 0.9,
-          strokeWeight: 4,
-          map,
-        });
-
-        if (showExplore) {
-          explorePlaces.forEach((place) => {
-            const pos = { lat: place.lat, lng: place.lng };
-            bounds.extend(pos);
-            new g.maps.Marker({
-              position: pos,
-              map,
-              title: `${place.name} (${place.category})`,
-            });
-          });
-        }
-
-        map.fitBounds(bounds, 40);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setMapLoadError(err instanceof Error ? err.message : 'Unable to load map');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [stops, explorePlaces, showExplore]);
+export default function RouteMapCard({ route, explorePlaces, showExplore }: RouteMapCardProps) {
+  const stops = useMemo(() => {
+    if (!route || route.legs.length === 0) return [];
+    return [route.legs[0].fromPlace, ...route.legs.map((leg) => leg.toPlace)];
+  }, [route]);
+  const positions = useMemo(
+    () => stops.map((stop) => [stop.lat, stop.lng] as LatLngTuple),
+    [stops],
+  );
+  const explorePositions = useMemo(
+    () => (showExplore ? explorePlaces : []).map((place) => [place.lat, place.lng] as LatLngTuple),
+    [explorePlaces, showExplore],
+  );
+  const fitPositions = useMemo(
+    () => [...positions, ...explorePositions],
+    [positions, explorePositions],
+  );
+  const firstPosition = positions[0];
 
   return (
     <section
@@ -99,44 +55,49 @@ export default function RouteMapCard({ route, explorePlaces, showExplore }: Rout
         </span>
       </div>
 
-      {GOOGLE_MAPS_API_KEY && !mapLoadError ? (
-        <div
-          ref={mapRef}
-          className="mt-3 h-64 w-full overflow-hidden rounded-input border border-wayfare-mintBorder bg-wayfare-bg"
-        />
+      {firstPosition ? (
+        <MapContainer
+          center={firstPosition}
+          zoom={8}
+          scrollWheelZoom={false}
+          className="mt-3 h-64 w-full overflow-hidden rounded-input border border-wayfare-mintBorder"
+        >
+          <TileLayer
+            attribution="© OpenStreetMap contributors"
+            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          />
+          <FitRoute positions={fitPositions} />
+          {positions.length > 1 && (
+            <Polyline positions={positions} pathOptions={{ color: '#0F766E', weight: 4 }} />
+          )}
+          {stops.map((stop, index) => (
+            <CircleMarker
+              key={`${stop.name}-${index}`}
+              center={[stop.lat, stop.lng]}
+              radius={8}
+              pathOptions={{ color: '#FFFFFF', fillColor: '#0F766E', fillOpacity: 1, weight: 2 }}
+            >
+              <Popup>{stop.name}</Popup>
+            </CircleMarker>
+          ))}
+          {showExplore &&
+            explorePlaces.map((place) => (
+              <CircleMarker
+                key={place.id}
+                center={[place.lat, place.lng]}
+                radius={6}
+                pathOptions={{ color: '#FFFFFF', fillColor: '#D97706', fillOpacity: 1, weight: 2 }}
+              >
+                <Popup>
+                  {place.name} ({place.category})
+                </Popup>
+              </CircleMarker>
+            ))}
+        </MapContainer>
       ) : (
-        <div className="mt-3 rounded-input border border-wayfare-mintBorder bg-wayfare-mintSoft/70 p-4">
-          <p className="text-xs font-light text-wayfare-textSecondary">
-            {mapLoadError ??
-              'Interactive Google Map renders automatically when VITE_GOOGLE_MAPS_API_KEY is set in client/.env.'}
-          </p>
-          {route && (
-            <ol className="mt-3 space-y-2 border-l-2 border-wayfare-teal pl-3">
-              {stops.map((stop, idx) => (
-                <li key={`${stop.name}-${idx}`} className="text-xs text-wayfare-text">
-                  <span className="font-semibold text-wayfare-teal">{idx + 1}.</span> {stop.name}{' '}
-                  <span className="font-light text-wayfare-textSecondary">
-                    ({stop.lat.toFixed(3)}, {stop.lng.toFixed(3)})
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-          {showExplore && explorePlaces.length > 0 && (
-            <div className="mt-3 border-t border-wayfare-mintBorder pt-2.5">
-              <p className="text-[11px] font-medium text-mode-trainText">
-                Explore markers on map ({explorePlaces.length}):
-              </p>
-              <ul className="mt-1 space-y-1">
-                {explorePlaces.map((place) => (
-                  <li key={place.id} className="text-xs font-light text-wayfare-textSecondary">
-                    • {place.name} ({place.category})
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
+        <p className="mt-3 rounded-input border border-wayfare-mintBorder bg-wayfare-mintSoft/70 p-4 text-xs font-light text-wayfare-textSecondary">
+          Search for a route to see it on the map.
+        </p>
       )}
     </section>
   );

@@ -30,7 +30,7 @@ interface GoogleRoutesResponse {
 export type FetchLike = typeof fetch;
 
 const GOOGLE_ROUTES_ENDPOINT = 'https://routes.googleapis.com/directions/v2:computeRoutes';
-const CACHE_TTL_SECONDS = 3600;
+const CACHE_TTL_SECONDS = 900;
 
 const TRAVEL_MODE_MAP: Record<MapsTravelMode, 'DRIVE' | 'WALK' | 'TRANSIT'> = {
   driving: 'DRIVE',

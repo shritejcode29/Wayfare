@@ -1,4 +1,6 @@
 import { Redis } from 'ioredis';
+import { RedisStore, type RedisReply } from 'rate-limit-redis';
+import { logger } from '../utils/logger.js';
 
 export interface CacheService {
   get<T>(key: string): Promise<T | null>;
@@ -35,6 +37,7 @@ export class InMemoryCacheService implements CacheService {
 /** Redis-backed CacheService that degrades gracefully when Redis is unavailable. */
 export class RedisCacheService implements CacheService {
   private readonly client: Redis;
+  private readonly fallbackCache = new InMemoryCacheService();
   private loggedWarning = false;
 
   constructor(redisUrl: string) {
@@ -46,11 +49,51 @@ export class RedisCacheService implements CacheService {
     });
 
     this.client.on('error', (err) => {
-      if (!this.loggedWarning) {
-        this.loggedWarning = true;
-        console.warn(`[redis] Cache unavailable (${err.message}); continuing without cache.`);
-      }
+      this.logUnavailable(err.message);
     });
+  }
+
+  private logUnavailable(reason: string): void {
+    if (this.loggedWarning) return;
+    this.loggedWarning = true;
+    logger.warn(
+      'Redis is unavailable; using in-memory cache. Start Redis with `docker compose up -d redis` or check REDIS_URL.',
+      { reason },
+    );
+  }
+
+  get status(): string {
+    return this.client.status === 'ready' ? 'connected' : 'unavailable';
+  }
+
+  /** Checks Redis once during startup without making it a required dependency. */
+  async connect(): Promise<boolean> {
+    return this.ensureConnected();
+  }
+
+  createRateLimitStore(prefix: string): RedisStore {
+    return new RedisStore({
+      prefix,
+      sendCommand: (...args) => this.executeRateLimitCommand(...args),
+    });
+  }
+
+  private async executeRateLimitCommand(...args: string[]): Promise<RedisReply> {
+    if (!(await this.ensureConnected())) {
+      throw new Error('Redis is unavailable for rate limiting');
+    }
+    const [command, ...parameters] = args;
+    if (!command) throw new Error('Redis command cannot be empty');
+    const result: unknown = await this.client.call(command, ...parameters);
+    if (
+      typeof result === 'string' ||
+      typeof result === 'number' ||
+      typeof result === 'boolean' ||
+      Array.isArray(result)
+    ) {
+      return result as RedisReply;
+    }
+    throw new Error('Redis returned an unsupported rate limit response');
   }
 
   private async ensureConnected(): Promise<boolean> {
@@ -59,7 +102,8 @@ export class RedisCacheService implements CacheService {
     try {
       await this.client.connect();
       return (this.client.status as string) === 'ready';
-    } catch {
+    } catch (error) {
+      this.logUnavailable(error instanceof Error ? error.message : String(error));
       return false;
     }
   }
@@ -67,21 +111,23 @@ export class RedisCacheService implements CacheService {
   async get<T>(key: string): Promise<T | null> {
     try {
       const ready = await this.ensureConnected();
-      if (!ready) return null;
+      if (!ready) return this.fallbackCache.get<T>(key);
       const raw = await this.client.get(key);
       return raw ? (JSON.parse(raw) as T) : null;
-    } catch {
-      return null;
+    } catch (error) {
+      this.logUnavailable(error instanceof Error ? error.message : String(error));
+      return this.fallbackCache.get<T>(key);
     }
   }
 
   async set<T>(key: string, value: T, ttlSeconds: number): Promise<void> {
+    await this.fallbackCache.set(key, value, ttlSeconds);
     try {
       const ready = await this.ensureConnected();
       if (!ready) return;
       await this.client.set(key, JSON.stringify(value), 'EX', ttlSeconds);
-    } catch {
-      // Cache writes are best-effort so Redis outages do not break routing.
+    } catch (error) {
+      this.logUnavailable(error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -89,5 +135,6 @@ export class RedisCacheService implements CacheService {
     if (this.client.status === 'ready' || this.client.status === 'connecting') {
       await this.client.quit();
     }
+    await this.fallbackCache.disconnect();
   }
 }

@@ -1,13 +1,16 @@
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/useAuth.ts';
+import { apiRequest } from '../lib/api.ts';
 import type { ExplorePlace, ScoredRoute } from '../types/route.ts';
+import type { TripMutationPayload } from '../types/trip.ts';
 
 interface TripPlannerPanelProps {
   fromName: string;
   toName: string;
   date: string;
   travellers: number;
+  budget: number;
   selectedRoute: ScoredRoute | null;
   addedPlaces: ExplorePlace[];
   onRemovePlace: (placeId: string) => void;
@@ -18,47 +21,105 @@ export default function TripPlannerPanel({
   toName,
   date,
   travellers,
+  budget,
   selectedRoute,
   addedPlaces,
   onRemovePlace,
 }: TripPlannerPanelProps) {
   const { user } = useAuth();
-  const [customNotes, setCustomNotes] = useState<string[]>([
-    'Check into campus guest house / hostel near destination',
-  ]);
-  const [newNote, setNewNote] = useState('');
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [routeDay, setRouteDay] = useState(1);
+  const [itineraryDays, setItineraryDays] = useState([{ day: 1, title: 'Day 1', notes: '' }]);
+  const [placeDays, setPlaceDays] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState(false);
 
-  const handleAddNote = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const trimmed = newNote.trim();
-    if (!trimmed) return;
-    setCustomNotes((prev) => [...prev, trimmed]);
-    setNewNote('');
-  };
-
-  const handleSaveTrip = () => {
+  const handleSaveTrip = async () => {
     if (!selectedRoute) return;
-    const draft = {
-      fromName,
-      toName,
+    if (!user) {
+      setSaveMessage('Sign in to save trips to your account.');
+      return;
+    }
+
+    const toPlace = (
+      place: {
+        name: string;
+        lat: number;
+        lng: number;
+        googlePlaceId?: string;
+        category?: string;
+      },
+      fallbackCategory: 'origin' | 'destination' | 'other',
+    ) => {
+      const categories = [
+        'origin',
+        'destination',
+        'transit',
+        'viewpoint',
+        'food',
+        'lake',
+        'landmark',
+        'other',
+      ];
+      const category = place.category ?? '';
+      return {
+        name: place.name,
+        lat: place.lat,
+        lng: place.lng,
+        googlePlaceId: place.googlePlaceId,
+        category: categories.includes(category) ? category : fallbackCategory,
+      };
+    };
+
+    const payload: TripMutationPayload = {
+      from: toPlace(selectedRoute.legs[0].fromPlace, 'origin'),
+      to: toPlace(selectedRoute.legs[selectedRoute.legs.length - 1].toPlace, 'destination'),
       date,
       travellers,
-      selectedRoute,
-      addedPlaces,
-      customNotes,
-      savedAt: new Date().toISOString(),
+      budget,
+      selectedRoute: {
+        legs: selectedRoute.legs,
+        totalDurationMin: selectedRoute.totalDurationMin,
+        totalFareMin: selectedRoute.totalFareMin,
+        totalFareMax: selectedRoute.totalFareMax,
+        changes: selectedRoute.changes,
+        labels: selectedRoute.labels,
+      },
+      routeDay,
+      itinerary: itineraryDays.map((day) => ({
+        ...day,
+        notes: day.notes || undefined,
+        places: addedPlaces
+          .filter((place) => (placeDays[place.id] ?? 1) === day.day)
+          .map((place) => toPlace(place, 'other')),
+      })),
+      addedPlaces: addedPlaces.map((place) => toPlace(place, 'other')),
     };
-    window.localStorage.setItem('wayfare_last_trip_draft', JSON.stringify(draft));
-    setSaveMessage(
-      user
-        ? `Saved draft for ${user.name}. Server-side MongoDB trip saving connects in the Trips API step.`
-        : 'Saved locally in this browser. Sign in to sync trips when the Trips API is connected.',
-    );
+
+    setSaving(true);
+    setSaveMessage(null);
+    try {
+      const { trip } = await apiRequest<{ trip: { _id: string } }>('/api/trips', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      setSaveMessage(`Trip saved. ${user.name}, manage it in My trips.`);
+      setSaved(Boolean(trip._id));
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : 'Unable to save this trip.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const groupMin = (selectedRoute?.totalFareMin ?? 0) * travellers;
   const groupMax = (selectedRoute?.totalFareMax ?? 0) * travellers;
+  const addItineraryDay = () => {
+    setItineraryDays((days) => [
+      ...days,
+      { day: days.length + 1, title: `Day ${days.length + 1}`, notes: '' },
+    ]);
+  };
 
   return (
     <section
@@ -100,8 +161,23 @@ export default function TripPlannerPanel({
       <div className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-wayfare-mintLight">
-            Day 1 · Travel &amp; route legs
+            Day {routeDay} · Travel &amp; route legs
           </h3>
+          <label className="flex items-center gap-2 text-xs text-white/75">
+            Travel route day
+            <select
+              aria-label="Travel route day"
+              value={routeDay}
+              onChange={(event) => setRouteDay(Number(event.target.value))}
+              className="min-h-touch rounded-input border border-white/20 bg-wayfare-text px-2 text-white"
+            >
+              {itineraryDays.map((day) => (
+                <option key={day.day} value={day.day}>
+                  {day.title}
+                </option>
+              ))}
+            </select>
+          </label>
           {selectedRoute ? (
             <ol className="space-y-2 text-sm font-light text-white/90">
               {selectedRoute.legs.map((leg, idx) => (
@@ -119,57 +195,91 @@ export default function TripPlannerPanel({
 
         <div className="space-y-3">
           <h3 className="text-sm font-semibold text-wayfare-mintLight">
-            Day 1 &amp; Day 2 · Added stops &amp; notes
+            Itinerary days · Added stops &amp; notes
           </h3>
+          <div className="space-y-3">
+            {itineraryDays.map((day) => (
+              <label key={day.day} className="block space-y-1 text-xs text-white/75">
+                {day.title} notes
+                <input
+                  aria-label={`${day.title} notes`}
+                  value={day.notes}
+                  onChange={(event) =>
+                    setItineraryDays((days) =>
+                      days.map((item) =>
+                        item.day === day.day ? { ...item, notes: event.target.value } : item,
+                      ),
+                    )
+                  }
+                  placeholder="Add plans or notes for this day"
+                  className="min-h-touch w-full rounded-input border border-white/20 bg-white/10 px-3 text-sm text-white placeholder:text-white/50"
+                />
+              </label>
+            ))}
+            <button
+              type="button"
+              onClick={addItineraryDay}
+              className="min-h-touch rounded-input border border-white/25 px-3 text-xs text-white hover:bg-white/10"
+            >
+              Add itinerary day
+            </button>
+          </div>
           <ul className="space-y-2 text-sm font-light text-white/90">
             {addedPlaces.map((place) => (
-              <li
-                key={place.id}
-                className="flex items-center justify-between gap-2 rounded-input bg-white/10 px-3.5 py-2"
-              >
-                <span>
-                  <strong className="font-medium text-wayfare-mintLight">{place.name}</strong> ·{' '}
-                  {place.category}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onRemovePlace(place.id)}
-                  className="min-h-touch px-2 text-xs text-white/75 hover:text-white"
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-
-            {customNotes.map((note, idx) => (
-              <li key={idx} className="rounded-input bg-white/5 px-3.5 py-2 text-white/85">
-                {note}
+              <li key={place.id} className="rounded-input bg-white/10 px-3.5 py-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span>
+                    <strong className="font-medium text-wayfare-mintLight">{place.name}</strong> ·{' '}
+                    {place.category}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemovePlace(place.id)}
+                    className="min-h-touch px-2 text-xs text-white/75 hover:text-white"
+                  >
+                    Remove
+                  </button>
+                </div>
+                <label className="mt-1 flex items-center gap-2 text-xs text-white/70">
+                  Assign to
+                  <select
+                    aria-label={`Assign ${place.name} to day`}
+                    value={placeDays[place.id] ?? 1}
+                    onChange={(event) =>
+                      setPlaceDays((days) => ({ ...days, [place.id]: Number(event.target.value) }))
+                    }
+                    className="min-h-touch rounded-input border border-white/20 bg-wayfare-text px-2 text-white"
+                  >
+                    {itineraryDays.map((day) => (
+                      <option key={day.day} value={day.day}>
+                        {day.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </li>
             ))}
           </ul>
-
-          <form onSubmit={handleAddNote} className="flex gap-2 pt-1">
-            <input
-              type="text"
-              aria-label="Add itinerary item"
-              value={newNote}
-              onChange={(e) => setNewNote(e.target.value)}
-              placeholder="Add day-by-day activity..."
-              className="min-h-touch flex-1 rounded-input border border-white/20 bg-white/10 px-3.5 text-sm text-white placeholder:text-white/50 outline-none focus:border-wayfare-mintLight"
-            />
-            <button
-              type="submit"
-              className="min-h-touch rounded-input border border-white/25 px-4 text-xs font-medium text-white hover:bg-white/10"
-            >
-              Add
-            </button>
-          </form>
         </div>
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-between gap-4 border-t border-white/15 pt-5">
         <div className="text-xs font-light text-white/75">
-          {saveMessage ?? (
+          {saveMessage ? (
+            <span role="status">
+              {saveMessage}{' '}
+              {!user && (
+                <Link to="/login" className="text-wayfare-mintLight underline">
+                  Sign in
+                </Link>
+              )}{' '}
+              {saved && (
+                <Link to="/trips" className="text-wayfare-mintLight underline">
+                  View trips
+                </Link>
+              )}
+            </span>
+          ) : (
             <>
               Approximate fares only — Wayfare does not book tickets.{' '}
               {!user && (
@@ -183,11 +293,11 @@ export default function TripPlannerPanel({
 
         <button
           type="button"
-          onClick={handleSaveTrip}
-          disabled={!selectedRoute}
+          onClick={() => void handleSaveTrip()}
+          disabled={!selectedRoute || saving}
           className="min-h-touch rounded-input bg-wayfare-teal px-5 py-2.5 text-sm font-medium text-white shadow-sm transition-opacity hover:opacity-95 disabled:opacity-50"
         >
-          Save trip
+          {saving ? 'Saving…' : 'Save trip'}
         </button>
       </div>
     </section>

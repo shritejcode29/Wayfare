@@ -5,7 +5,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   CORS_ORIGIN: z
     .string()
-    .default('http://localhost:5173')
+    .default('http://localhost:5173,http://127.0.0.1:5173')
     .transform((value) =>
       value
         .split(',')
@@ -18,6 +18,20 @@ const envSchema = z.object({
     .default('mongodb://localhost:27017/wayfare'),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   GOOGLE_MAPS_API_KEY: z.string().trim().optional(),
+  ANTHROPIC_API_KEY: z.preprocess(
+    (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
+    z.string().trim().min(1).optional(),
+  ),
+  ANTHROPIC_MODEL: z.string().trim().min(1).default('claude-sonnet-4-5'),
+  ANTHROPIC_TIMEOUT_MS: z.coerce.number().int().min(1000).max(120000).default(30000),
+  ANTHROPIC_INPUT_COST_PER_MILLION_USD: z.coerce.number().min(0).default(3),
+  ANTHROPIC_OUTPUT_COST_PER_MILLION_USD: z.coerce.number().min(0).default(15),
+  AI_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(60000),
+  AI_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(10),
+  API_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(900000),
+  API_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(120),
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).default(900000),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(20),
   JWT_ACCESS_SECRET: z
     .string()
     .min(16, 'JWT_ACCESS_SECRET must be at least 16 characters (set it in server/.env)'),
@@ -32,5 +46,21 @@ export type EnvConfig = z.infer<typeof envSchema>;
 
 /** Parses and validates environment variables with Zod. */
 export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig {
-  return envSchema.parse(rawEnv);
+  const result = envSchema.safeParse(rawEnv);
+  if (!result.success) {
+    const issues = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(
+      `Invalid server environment:\n${issues}\nSet the required values in server/.env (copy server/.env.example to get started).`,
+    );
+  }
+
+  const env = result.data;
+  if (env.NODE_ENV === 'development') {
+    env.CORS_ORIGIN = [
+      ...new Set([...env.CORS_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173']),
+    ];
+  }
+  return env;
 }
