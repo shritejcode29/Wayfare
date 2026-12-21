@@ -16,6 +16,8 @@ export const legSchema = z
       .min(1, 'Comfort score must be 1-5')
       .max(5, 'Comfort score must be 1-5'),
     switchableModes: z.array(z.enum(TRANSPORT_MODES)).default([]),
+    polyline: z.string().optional(),
+    dataConfidence: z.enum(['provider', 'estimated']).default('estimated'),
   })
   .refine((leg) => leg.fareMax >= leg.fareMin, {
     message: 'fareMax must be greater than or equal to fareMin',

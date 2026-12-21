@@ -54,6 +54,16 @@ export const LegSchema = new Schema<ILeg>(
       enum: TRANSPORT_MODES,
       default: [],
     },
+    polyline: {
+      type: String,
+      default: undefined,
+    },
+    dataConfidence: {
+      type: String,
+      enum: ['provider', 'estimated'],
+      required: true,
+      default: 'estimated',
+    },
   },
   { _id: false },
 );

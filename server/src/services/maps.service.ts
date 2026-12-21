@@ -12,119 +12,188 @@ export interface MapsLegResult {
   cached: boolean;
 }
 
-interface GoogleRoutesResponse {
-  routes?: Array<{
-    distanceMeters?: number;
-    duration?: string;
-    polyline?: {
-      encodedPolyline?: string;
-    };
-  }>;
-  error?: {
-    code?: number;
-    message?: string;
-    status?: string;
-  };
+export interface RoutingLegRequest {
+  origin: { lat: number; lng: number };
+  destination: { lat: number; lng: number };
+  mode: 'driving' | 'walking';
+}
+
+export interface RoutingLegResult {
+  distanceMeters: number;
+  distanceKm: number;
+  durationSeconds: number;
+  durationMin: number;
+  polyline: string;
+  cached: boolean;
+}
+
+export interface RoutingProvider {
+  getDrivingLeg(request: Omit<RoutingLegRequest, 'mode'>): Promise<RoutingLegResult>;
+  getWalkingLeg(request: Omit<RoutingLegRequest, 'mode'>): Promise<RoutingLegResult>;
 }
 
 export type FetchLike = typeof fetch;
 
-const GOOGLE_ROUTES_ENDPOINT = 'https://routes.googleapis.com/directions/v2:computeRoutes';
-const CACHE_TTL_SECONDS = 900;
-
-const TRAVEL_MODE_MAP: Record<MapsTravelMode, 'DRIVE' | 'WALK' | 'TRANSIT'> = {
-  driving: 'DRIVE',
-  walking: 'WALK',
-  transit: 'TRANSIT',
-};
-
-function parseDurationSeconds(duration?: string): number {
-  if (!duration) return 0;
-  const seconds = Number.parseFloat(duration.replace(/s$/i, ''));
-  return Number.isFinite(seconds) && seconds >= 0 ? Math.round(seconds) : 0;
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === 'object' && error !== null && 'name' in error && error.name === 'AbortError'
+  );
 }
 
-function buildCacheKey(input: MapsLegRequest): string {
-  const oLat = input.origin.lat.toFixed(5);
-  const oLng = input.origin.lng.toFixed(5);
-  const dLat = input.destination.lat.toFixed(5);
-  const dLng = input.destination.lng.toFixed(5);
-  return `maps:leg:v1:${input.mode}:${oLat},${oLng}:${dLat},${dLng}`;
+interface OrsRouteResponse {
+  routes?: Array<{
+    summary?: { distance?: number; duration?: number };
+    geometry?: string | { coordinates?: Array<[number, number]> };
+  }>;
+  error?: { message?: string };
+  metadata?: { error_message?: string };
 }
 
-/** Wraps Google Routes API v2 with Redis caching and structured error handling. */
-export class MapsService {
+function encodePolyline(points: Array<[number, number]>): string {
+  let prevLat = 0;
+  let prevLng = 0;
+  let encoded = '';
+  const encodeValue = (value: number) => {
+    let signed = value < 0 ? ~(value << 1) : value << 1;
+    while (signed >= 0x20) {
+      encoded += String.fromCharCode((0x20 | (signed & 0x1f)) + 63);
+      signed >>= 5;
+    }
+    encoded += String.fromCharCode(signed + 63);
+  };
+
+  for (const [lng, lat] of points) {
+    const latValue = Math.round(lat * 1e5);
+    const lngValue = Math.round(lng * 1e5);
+    encodeValue(latValue - prevLat);
+    encodeValue(lngValue - prevLng);
+    prevLat = latValue;
+    prevLng = lngValue;
+  }
+  return encoded;
+}
+
+export class OpenRouteServiceProvider implements RoutingProvider {
+  private readonly timeoutMs = 15000;
+  private readonly cacheTtlSeconds = 900;
+
   constructor(
+    private readonly baseUrl: string | undefined,
     private readonly apiKey: string | undefined,
     private readonly cache: CacheService,
     private readonly fetchFn: FetchLike = fetch,
   ) {}
 
-  async computeLeg(input: MapsLegRequest): Promise<MapsLegResult> {
-    const cacheKey = buildCacheKey(input);
-    const cached = await this.cache.get<Omit<MapsLegResult, 'cached'>>(cacheKey);
-    if (cached) {
-      return { ...cached, cached: true };
-    }
+  getDrivingLeg(request: Omit<RoutingLegRequest, 'mode'>): Promise<RoutingLegResult> {
+    return this.computeLeg(request, 'driving');
+  }
 
+  getWalkingLeg(request: Omit<RoutingLegRequest, 'mode'>): Promise<RoutingLegResult> {
+    return this.computeLeg(request, 'walking');
+  }
+
+  private buildCacheKey(request: Omit<RoutingLegRequest, 'mode'>, mode: 'driving' | 'walking') {
+    return `ors:leg:v1:${mode}:${request.origin.lat.toFixed(5)},${request.origin.lng.toFixed(5)}:${request.destination.lat.toFixed(5)},${request.destination.lng.toFixed(5)}`;
+  }
+
+  private async computeLeg(
+    request: Omit<RoutingLegRequest, 'mode'>,
+    mode: 'driving' | 'walking',
+  ): Promise<RoutingLegResult> {
+    const cacheKey = this.buildCacheKey(request, mode);
+    const cached = await this.cache.get<Omit<RoutingLegResult, 'cached'>>(cacheKey);
+    if (cached) return { ...cached, cached: true };
+
+    if (!this.baseUrl) {
+      throw new AppError(
+        'ORS_BASE_URL is not configured. Set it in server/.env.',
+        503,
+        'ROUTING_NOT_CONFIGURED',
+      );
+    }
     if (!this.apiKey) {
       throw new AppError(
-        'Google Maps API key is not configured on the server',
+        'ORS_API_KEY is missing. Set it in server/.env to calculate OpenRouteService legs.',
         503,
-        'MAPS_NOT_CONFIGURED',
+        'ROUTING_NOT_CONFIGURED',
       );
     }
 
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     let response: Response;
     try {
-      response = await this.fetchFn(GOOGLE_ROUTES_ENDPOINT, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Goog-Api-Key': this.apiKey,
-          'X-Goog-FieldMask':
-            'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline',
+      const profile = mode === 'driving' ? 'driving-car' : 'foot-walking';
+      response = await this.fetchFn(
+        `${this.baseUrl.replace(/\/+$/, '')}/openrouteservice/v2/directions/${profile}`,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.apiKey}`,
+            'User-Agent': 'Wayfare/1.0 (OpenStreetMap trip planner)',
+          },
+          body: JSON.stringify({
+            coordinates: [
+              [request.origin.lng, request.origin.lat],
+              [request.destination.lng, request.destination.lat],
+            ],
+          }),
+          signal: controller.signal,
         },
-        body: JSON.stringify({
-          origin: {
-            location: {
-              latLng: {
-                latitude: input.origin.lat,
-                longitude: input.origin.lng,
-              },
-            },
-          },
-          destination: {
-            location: {
-              latLng: {
-                latitude: input.destination.lat,
-                longitude: input.destination.lng,
-              },
-            },
-          },
-          travelMode: TRAVEL_MODE_MAP[input.mode],
-        }),
-      });
-    } catch {
-      throw new AppError('Failed to reach Google Routes API', 502, 'MAPS_UPSTREAM_ERROR');
+      );
+    } catch (error) {
+      if (isAbortError(error)) {
+        throw new AppError(
+          'OpenRouteService timed out while calculating the leg',
+          504,
+          'ROUTING_TIMEOUT',
+        );
+      }
+      throw new AppError('Failed to reach OpenRouteService', 502, 'ROUTING_UPSTREAM_ERROR');
+    } finally {
+      clearTimeout(timer);
     }
 
-    let payload: GoogleRoutesResponse | null = null;
+    let payload: OrsRouteResponse | null = null;
     try {
-      payload = (await response.json()) as GoogleRoutesResponse;
+      payload = (await response.json()) as OrsRouteResponse;
     } catch {
       payload = null;
     }
 
     if (!response.ok) {
-      const upstreamMessage =
-        payload?.error?.message ?? `Google Routes API returned ${response.status}`;
-      const statusCode = response.status === 429 ? 429 : 502;
-      throw new AppError(upstreamMessage, statusCode, 'MAPS_API_ERROR');
+      const message =
+        payload?.error?.message ??
+        payload?.metadata?.error_message ??
+        `OpenRouteService returned ${response.status}`;
+      if (
+        response.status === 401 ||
+        response.status === 403 ||
+        /invalid.{0,20}(key|token)|(?:key|token).{0,20}invalid|unauthori[sz]ed/i.test(message)
+      ) {
+        throw new AppError(
+          'OpenRouteService key invalid. Check ORS_API_KEY in server/.env.',
+          502,
+          'ROUTING_INVALID_KEY',
+        );
+      }
+      if (response.status === 429) {
+        throw new AppError(
+          'OpenRouteService rate limit reached. Try again shortly.',
+          429,
+          'ROUTING_RATE_LIMITED',
+        );
+      }
+      throw new AppError(
+        `OpenRouteService could not calculate this route: ${message}`,
+        502,
+        'ROUTING_API_ERROR',
+      );
     }
 
-    const firstRoute = payload?.routes?.[0];
-    if (!firstRoute) {
+    const route = payload?.routes?.[0];
+    if (!route) {
       throw new AppError(
         'No route found between the selected origin and destination',
         404,
@@ -132,20 +201,78 @@ export class MapsService {
       );
     }
 
-    const distanceMeters = Math.max(0, Math.round(firstRoute.distanceMeters ?? 0));
-    const durationSeconds = parseDurationSeconds(firstRoute.duration);
+    const distanceMeters = Math.max(0, Math.round(route.summary?.distance ?? 0));
+    const durationSeconds = Math.max(0, Math.round(route.summary?.duration ?? 0));
+    let polyline = '';
+    if (typeof route.geometry === 'string') {
+      polyline = route.geometry;
+    } else if (route.geometry?.coordinates) {
+      polyline = encodePolyline(route.geometry.coordinates);
+    }
 
-    const result: Omit<MapsLegResult, 'cached'> = {
-      mode: input.mode,
+    const result: Omit<RoutingLegResult, 'cached'> = {
       distanceMeters,
       distanceKm: Math.round((distanceMeters / 1000) * 100) / 100,
       durationSeconds,
-      durationMin: Math.round((durationSeconds / 60) * 10) / 10,
-      polyline: firstRoute.polyline?.encodedPolyline ?? '',
+      durationMin: durationSeconds > 0 ? Math.round((durationSeconds / 60) * 10) / 10 : 0,
+      polyline,
     };
-
-    await this.cache.set(cacheKey, result, CACHE_TTL_SECONDS);
-
+    await this.cache.set(cacheKey, result, this.cacheTtlSeconds);
     return { ...result, cached: false };
+  }
+}
+
+export function buildCacheKey(input: MapsLegRequest): string {
+  return `maps:leg:v1:${input.mode}:${input.origin.lat.toFixed(5)},${input.origin.lng.toFixed(5)}:${input.destination.lat.toFixed(5)},${input.destination.lng.toFixed(5)}`;
+}
+
+export class MapsService {
+  constructor(
+    private readonly routingProvider: RoutingProvider | undefined,
+    private readonly cache: CacheService,
+  ) {}
+
+  async computeLeg(input: MapsLegRequest): Promise<MapsLegResult> {
+    if (!this.routingProvider) {
+      throw new AppError(
+        'ORS_BASE_URL and ORS_API_KEY must be configured for routing',
+        503,
+        'ROUTING_NOT_CONFIGURED',
+      );
+    }
+    const cacheKey = buildCacheKey(input);
+    const cached = await this.cache.get<Omit<MapsLegResult, 'cached'>>(cacheKey);
+    if (cached) return { ...cached, cached: true };
+
+    const result =
+      input.mode === 'driving'
+        ? await this.routingProvider.getDrivingLeg({
+            origin: input.origin,
+            destination: input.destination,
+          })
+        : input.mode === 'walking'
+          ? await this.routingProvider.getWalkingLeg({
+              origin: input.origin,
+              destination: input.destination,
+            })
+          : null;
+
+    if (!result) {
+      throw new AppError(
+        'Transit legs come from Wayfare timetable data',
+        501,
+        'TRANSIT_PROVIDER_NOT_CONFIGURED',
+      );
+    }
+    const mapsResult: Omit<MapsLegResult, 'cached'> = {
+      mode: input.mode,
+      distanceMeters: result.distanceMeters,
+      distanceKm: result.distanceKm,
+      durationSeconds: result.durationSeconds,
+      durationMin: result.durationMin,
+      polyline: result.polyline,
+    };
+    await this.cache.set(cacheKey, mapsResult, 900);
+    return { ...mapsResult, cached: false };
   }
 }

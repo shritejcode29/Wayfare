@@ -86,7 +86,7 @@ function buildCacheKey(query: AlongRouteQuery): string {
   return `places:along:v1:${digest}:${query.radiusMeters}:${query.limit}`;
 }
 
-/** Searches Google Places along an encoded route polyline with deduplication, ranking, and Redis caching. */
+/** Searches along an encoded route polyline with deduplication, ranking, and Redis caching. */
 export class PlacesService {
   constructor(
     private readonly apiKey: string | undefined,

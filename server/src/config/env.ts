@@ -18,6 +18,13 @@ const envSchema = z.object({
     .default('mongodb://localhost:27017/wayfare'),
   REDIS_URL: z.string().min(1).default('redis://localhost:6379'),
   GOOGLE_MAPS_API_KEY: z.string().trim().optional(),
+  ORS_BASE_URL: z.string().trim().url('ORS_BASE_URL must be a valid URL').optional(),
+  ORS_API_KEY: z.string().trim().optional(),
+  OVERPASS_BASE_URL: z
+    .string()
+    .trim()
+    .url('OVERPASS_BASE_URL must be a valid URL')
+    .default('https://overpass-api.de/api/interpreter'),
   ANTHROPIC_API_KEY: z.preprocess(
     (value) => (typeof value === 'string' && !value.trim() ? undefined : value),
     z.string().trim().min(1).optional(),

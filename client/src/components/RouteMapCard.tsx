@@ -2,6 +2,7 @@ import type { LatLngTuple } from 'leaflet';
 import { useEffect, useMemo } from 'react';
 import { CircleMarker, MapContainer, Popup, Polyline, TileLayer, useMap } from 'react-leaflet';
 import type { ExplorePlace, ScoredRoute } from '../types/route.ts';
+import { decodePolyline } from '../lib/polyline.ts';
 
 interface RouteMapCardProps {
   route: ScoredRoute | null;
@@ -42,6 +43,16 @@ export default function RouteMapCard({ route, explorePlaces, showExplore }: Rout
     [positions, explorePositions],
   );
   const firstPosition = positions[0];
+  const modeColors: Record<string, string> = {
+    train: '#0B544F',
+    metro: '#2B3A8C',
+    bus: '#8A1F4A',
+    cab: '#D97706',
+    auto: '#CA8A04',
+    walk: '#333333',
+    flight: '#2563EB',
+    'self-drive': '#475569',
+  };
 
   return (
     <section
@@ -67,9 +78,27 @@ export default function RouteMapCard({ route, explorePlaces, showExplore }: Rout
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
           <FitRoute positions={fitPositions} />
-          {positions.length > 1 && (
-            <Polyline positions={positions} pathOptions={{ color: '#0F766E', weight: 4 }} />
-          )}
+          {route?.legs.map((leg, index) => {
+            const decoded = leg.polyline ? decodePolyline(leg.polyline) : [];
+            const legPositions =
+              decoded.length > 0
+                ? decoded.map((point) => [point.lat, point.lng] as LatLngTuple)
+                : ([
+                    [leg.fromPlace.lat, leg.fromPlace.lng],
+                    [leg.toPlace.lat, leg.toPlace.lng],
+                  ] as LatLngTuple[]);
+            return (
+              <Polyline
+                key={`${leg.mode}-${index}`}
+                positions={legPositions}
+                pathOptions={{
+                  color: modeColors[leg.mode] ?? '#0F766E',
+                  weight: 5,
+                  opacity: 0.9,
+                }}
+              />
+            );
+          })}
           {stops.map((stop, index) => (
             <CircleMarker
               key={`${stop.name}-${index}`}

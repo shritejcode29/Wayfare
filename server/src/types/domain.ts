@@ -61,6 +61,8 @@ export interface ILeg {
   fareMax: number;
   comfortScore: number;
   switchableModes: TransportMode[];
+  polyline?: string;
+  dataConfidence: 'provider' | 'estimated';
 }
 
 export interface IRoute {

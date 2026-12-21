@@ -69,7 +69,7 @@ npm.cmd ci
 Copy-Item server/.env.example server/.env
 ```
 
-Set strong distinct JWT secrets and an optional `ANTHROPIC_API_KEY` in `server/.env`. Never put the Anthropic key in a client environment variable or any `VITE_*` setting. The map picker requires no browser map API key. If you have the full Docker Compose stack running already, stop it first with `docker compose down` to free ports 5000 and 5173. Start the local stack (MongoDB, Redis, API and Vite client) with:
+Set strong distinct JWT secrets and an optional `ANTHROPIC_API_KEY` in `server/.env`. Never put the Anthropic key in a client environment variable or any `VITE_*` setting. Configure `ORS_BASE_URL=https://api.heigit.org` and provide `ORS_API_KEY` for walking and cab/driving route geometry. Missing or failed ORS configuration returns a clear API error. Transit legs without timetable coverage are estimated; if OSM transit coverage is unavailable, the API reports that limitation. The map picker requires no browser map API key. If you have the full Docker Compose stack running already, stop it first with `docker compose down` to free ports 5000 and 5173. Start the local stack (MongoDB, Redis, API and Vite client) with:
 
 ```powershell
 npm.cmd run dev:stack

@@ -28,6 +28,8 @@ export interface RouteLeg {
   fareMax: number;
   comfortScore: number;
   switchableModes: TransportMode[];
+  polyline?: string;
+  dataConfidence?: 'provider' | 'estimated';
 }
 
 export interface ScoredRoute {

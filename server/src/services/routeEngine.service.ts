@@ -12,18 +12,16 @@ import type {
   RouteLabel,
   TransportMode,
 } from '../types/domain.js';
+import { encodePolyline } from '../utils/polyline.js';
 import {
   computeLegMetrics,
   type FareConfigMap,
   loadActiveFareConfigs,
 } from './fareEngine.service.js';
-import {
-  CORRIDOR_EDGES,
-  estimateRoutedKm,
-  haversineKm,
-  HUB_NODES,
-  LAST_MILE_MODES,
-} from './hubGraph.service.js';
+import { estimateRoutedKm } from './hubGraph.service.js';
+import type { RoutingProvider } from './maps.service.js';
+import type { TransitStop, TransitStopProvider } from './transitStops.service.js';
+import { logger } from '../utils/logger.js';
 
 export interface ScoredRoute extends IRoute {
   comfortScoreAvg: number;
@@ -40,6 +38,7 @@ export interface RouteSearchResponse {
     travellers: number;
     budget: number;
     currency: string;
+    coverageNotice?: string;
   };
 }
 
@@ -50,20 +49,6 @@ export interface RecalculateRouteResponse {
   estimatedTotal: IEstimatedTotal;
 }
 
-interface GraphEdge {
-  fromId: string;
-  toId: string;
-  fromPlace: IPlace;
-  toPlace: IPlace;
-  mode: TransportMode;
-  distanceKm: number;
-  durationMin: number;
-  fareMin: number;
-  fareMax: number;
-  comfortScore: number;
-  switchableModes: TransportMode[];
-}
-
 const DEFAULT_WEIGHTS: RouteWeights = {
   timeWeight: 0.4,
   costWeight: 0.15,
@@ -71,316 +56,145 @@ const DEFAULT_WEIGHTS: RouteWeights = {
   changePenalty: 20,
 };
 
-const ORIGIN_DIRECT_THRESHOLD_KM = 4;
-const ORIGIN_HUB_RADIUS_KM = 25;
-const DEST_HUB_RADIUS_KM = 12;
-const MAX_WALK_KM = 4.5;
-
 function round1(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-function buildSwitchableModes(
-  mode: TransportMode,
-  distanceKm: number,
-  preferred?: TransportMode[],
-): TransportMode[] {
-  const candidates: TransportMode[] =
-    preferred && preferred.length > 0
-      ? [...preferred]
-      : distanceKm <= MAX_WALK_KM
-        ? ['walk', 'auto', 'cab', 'bus']
-        : distanceKm <= 25
-          ? ['metro', 'bus', 'auto', 'cab']
-          : ['train', 'bus', 'cab', 'self-drive'];
+const MAHARASHTRA_BOUNDARY: Array<[number, number]> = [
+  [15.6, 73.5],
+  [16, 73],
+  [17, 72.6],
+  [18.5, 72.6],
+  [20.3, 72.6],
+  [21, 72.8],
+  [22.1, 73.8],
+  [21.8, 75.1],
+  [21.9, 76.8],
+  [21.6, 78.4],
+  [21.2, 80.1],
+  [20.3, 80.9],
+  [19.1, 80.7],
+  [18, 80.3],
+  [17, 79.9],
+  [16, 79.2],
+  [15.6, 77.5],
+];
 
-  return Array.from(new Set(candidates.filter((m) => m !== mode)));
+function isInMaharashtra(place: IPlace): boolean {
+  const { lat, lng } = place;
+  let inside = false;
+  for (
+    let current = 0, previous = MAHARASHTRA_BOUNDARY.length - 1;
+    current < MAHARASHTRA_BOUNDARY.length;
+    previous = current++
+  ) {
+    const [currentLat, currentLng] = MAHARASHTRA_BOUNDARY[current];
+    const [previousLat, previousLng] = MAHARASHTRA_BOUNDARY[previous];
+    const crosses =
+      currentLat > lat !== previousLat > lat &&
+      lng <
+        ((previousLng - currentLng) * (lat - currentLat)) / (previousLat - currentLat) + currentLng;
+    if (crosses) inside = !inside;
+  }
+  return inside;
 }
 
-function makeEdge(
-  fromId: string,
-  toId: string,
-  fromPlace: IPlace,
-  toPlace: IPlace,
+function estimatedPolyline(from: IPlace, to: IPlace): string {
+  return encodePolyline([
+    { lat: from.lat, lng: from.lng },
+    { lat: to.lat, lng: to.lng },
+  ]);
+}
+
+function buildSwitchableModes(mode: TransportMode, distanceKm: number): TransportMode[] {
+  const candidates: TransportMode[] =
+    distanceKm <= 8
+      ? ['walk', 'auto', 'cab', 'bus']
+      : distanceKm <= 40
+        ? ['bus', 'metro', 'auto', 'cab', 'train']
+        : ['train', 'bus', 'cab', 'self-drive'];
+  return Array.from(new Set(candidates.filter((candidate) => candidate !== mode)));
+}
+
+function makeEstimatedLeg(
   mode: TransportMode,
+  from: IPlace,
+  to: IPlace,
   distanceKm: number,
   fareMap: FareConfigMap,
-  preferredSwitchable?: TransportMode[],
-): GraphEdge {
-  const config = fareMap[mode];
-  const metrics = computeLegMetrics(distanceKm, config);
-
+): ILeg {
+  const metrics = computeLegMetrics(distanceKm, fareMap[mode]);
   return {
-    fromId,
-    toId,
-    fromPlace,
-    toPlace,
     mode,
+    fromPlace: from,
+    toPlace: to,
     distanceKm: round1(distanceKm),
     durationMin: metrics.durationMin,
     fareMin: metrics.fareMin,
     fareMax: metrics.fareMax,
     comfortScore: metrics.comfortScore,
-    switchableModes: buildSwitchableModes(mode, distanceKm, preferredSwitchable),
+    switchableModes: buildSwitchableModes(mode, distanceKm),
+    polyline: estimatedPolyline(from, to),
+    dataConfidence: 'estimated',
   };
 }
 
-function buildAdjacencyGraph(
-  origin: IPlace,
-  destination: IPlace,
+async function tryProviderLeg(
+  provider: RoutingProvider | undefined,
+  mode: 'cab' | 'walk',
+  from: IPlace,
+  to: IPlace,
   fareMap: FareConfigMap,
-): Map<string, GraphEdge[]> {
-  const adj = new Map<string, GraphEdge[]>();
-  const addEdge = (edge: GraphEdge) => {
-    const list = adj.get(edge.fromId) ?? [];
-    list.push(edge);
-    adj.set(edge.fromId, list);
-  };
-
-  const hubMap = new Map(HUB_NODES.map((h) => [h.id, h]));
-
-  // Connect origin to nearby entry hubs (skip micro access leg when hub is right in the city)
-  const originHubIds = new Set<string>();
-  for (const hub of HUB_NODES) {
-    const straightKm = haversineKm(origin, hub);
-    if (straightKm > ORIGIN_HUB_RADIUS_KM) continue;
-    originHubIds.add(hub.id);
-
-    if (straightKm > ORIGIN_DIRECT_THRESHOLD_KM) {
-      const routedKm = estimateRoutedKm(origin, hub);
-      const accessModes: TransportMode[] =
-        routedKm <= MAX_WALK_KM ? ['walk', 'auto', 'cab'] : ['auto', 'cab', 'bus'];
-      for (const mode of accessModes) {
-        addEdge(makeEdge('origin', hub.id, origin, hub.place, mode, routedKm, fareMap));
-      }
-    }
-  }
-
-  // Connect corridor edges between hubs (and directly from origin for nearby entry hubs)
-  for (const corridor of CORRIDOR_EDGES) {
-    const fromHub = hubMap.get(corridor.fromId);
-    const toHub = hubMap.get(corridor.toId);
-    if (!fromHub || !toHub) continue;
-
-    addEdge(
-      makeEdge(
-        corridor.fromId,
-        corridor.toId,
-        fromHub.place,
-        toHub.place,
-        corridor.mode,
-        corridor.distanceKm,
-        fareMap,
-        corridor.switchableModes,
-      ),
+): Promise<ILeg> {
+  if (!provider) {
+    throw new AppError(
+      'ORS_BASE_URL and ORS_API_KEY must be configured for walking and driving routes.',
+      503,
+      'ROUTING_NOT_CONFIGURED',
     );
-
-    if (
-      originHubIds.has(corridor.fromId) &&
-      haversineKm(origin, fromHub) <= ORIGIN_DIRECT_THRESHOLD_KM
-    ) {
-      addEdge(
-        makeEdge(
-          'origin',
-          corridor.toId,
-          origin,
-          toHub.place,
-          corridor.mode,
-          corridor.distanceKm,
-          fareMap,
-          corridor.switchableModes,
-        ),
-      );
-    }
   }
 
-  // Connect nearby destination hubs to pinned destination via last-mile modes (walk, auto, cab)
-  let hasLastMileHub = false;
-  for (const hub of HUB_NODES) {
-    const straightKm = haversineKm(hub, destination);
-    if (straightKm > DEST_HUB_RADIUS_KM) continue;
-    hasLastMileHub = true;
-
-    const routedKm = estimateRoutedKm(hub, destination);
-    for (const mode of LAST_MILE_MODES) {
-      if (mode === 'walk' && routedKm > MAX_WALK_KM) continue;
-      addEdge(
-        makeEdge(hub.id, 'destination', hub.place, destination, mode, routedKm, fareMap, [
-          'walk',
-          'auto',
-          'cab',
-          'bus',
-        ]),
-      );
-    }
-  }
-
-  // Direct door-to-door cab / self-drive edge from origin to pinned destination
-  const directKm = estimateRoutedKm(origin, destination);
-  addEdge(
-    makeEdge('origin', 'destination', origin, destination, 'cab', directKm, fareMap, [
-      'self-drive',
-      'bus',
-    ]),
-  );
-
-  // Generic multi-leg fallback for coordinates outside the seeded Pune-Mumbai corridor
-  const hasCorridorPath = hasLastMileHub && originHubIds.size > 0;
-  if (!hasCorridorPath && directKm > 10) {
-    const midPlace: IPlace = {
-      name: `${destination.name} Transit Hub`,
-      lat: destination.lat + (origin.lat - destination.lat) * 0.08,
-      lng: destination.lng + (origin.lng - destination.lng) * 0.08,
-      category: 'transit',
-    };
-    const trunkKm = Math.max(1, directKm - 2.5);
-    const lastMileKm = Math.min(2.5, directKm);
-
-    for (const trunkMode of ['train', 'bus'] as const) {
-      addEdge(makeEdge('origin', 'synthetic-hub', origin, midPlace, trunkMode, trunkKm, fareMap));
-    }
-    for (const lastMode of LAST_MILE_MODES) {
-      if (lastMode === 'walk' && lastMileKm > MAX_WALK_KM) continue;
-      addEdge(
-        makeEdge(
-          'synthetic-hub',
-          'destination',
-          midPlace,
-          destination,
-          lastMode,
-          lastMileKm,
-          fareMap,
-        ),
-      );
-    }
-  }
-
-  return adj;
-}
-
-function computeEdgeCost(
-  edge: GraphEdge,
-  prevMode: TransportMode | null,
-  weights: RouteWeights,
-): number {
-  const midFare = (edge.fareMin + edge.fareMax) / 2;
-  const transferPenalty = prevMode !== null && prevMode !== edge.mode ? weights.changePenalty : 0;
-  const comfortPenalty = (5 - edge.comfortScore) * weights.comfortWeight;
-
-  return (
-    edge.durationMin * weights.timeWeight +
-    midFare * weights.costWeight +
-    comfortPenalty +
-    transferPenalty
-  );
-}
-
-interface DijkstraState {
-  nodeId: string;
-  lastMode: TransportMode | null;
-  cost: number;
-  fareMaxAcc: number;
-  edges: GraphEdge[];
-}
-
-/** Runs Dijkstra on the hub graph with optional budget constraint and change penalties. */
-function runDijkstra(
-  adj: Map<string, GraphEdge[]>,
-  weights: RouteWeights,
-  maxBudget?: number,
-): GraphEdge[] | null {
-  const queue: DijkstraState[] = [
-    { nodeId: 'origin', lastMode: null, cost: 0, fareMaxAcc: 0, edges: [] },
-  ];
-  const bestCostByState = new Map<string, number>();
-
-  while (queue.length > 0) {
-    queue.sort((a, b) => a.cost - b.cost);
-    const current = queue.shift()!;
-
-    if (current.nodeId === 'destination' && current.edges.length > 0) {
-      return current.edges;
-    }
-
-    const stateKey =
-      maxBudget !== undefined
-        ? `${current.nodeId}:${current.lastMode ?? 'none'}:${Math.round(current.fareMaxAcc / 50)}`
-        : `${current.nodeId}:${current.lastMode ?? 'none'}`;
-
-    const seenCost = bestCostByState.get(stateKey);
-    if (seenCost !== undefined && seenCost <= current.cost) {
-      continue;
-    }
-    bestCostByState.set(stateKey, current.cost);
-
-    const neighbors = adj.get(current.nodeId) ?? [];
-    for (const edge of neighbors) {
-      if (current.edges.some((visited) => visited.fromId === edge.toId)) {
-        continue;
-      }
-
-      const nextFareMax = current.fareMaxAcc + edge.fareMax;
-      if (maxBudget !== undefined && nextFareMax > maxBudget) {
-        continue;
-      }
-
-      const nextCost = current.cost + computeEdgeCost(edge, current.lastMode, weights);
-      queue.push({
-        nodeId: edge.toId,
-        lastMode: edge.mode,
-        cost: nextCost,
-        fareMaxAcc: nextFareMax,
-        edges: [...current.edges, edge],
-      });
-    }
-  }
-
-  return null;
-}
-
-/** Enumerates bounded simple paths so diverse candidate chains are also surfaced alongside Dijkstra winners. */
-function enumerateCandidatePaths(
-  adj: Map<string, GraphEdge[]>,
-  maxHops = 4,
-  limit = 60,
-): GraphEdge[][] {
-  const results: GraphEdge[][] = [];
-
-  const dfs = (nodeId: string, visited: Set<string>, path: GraphEdge[]) => {
-    if (results.length >= limit) return;
-    if (nodeId === 'destination' && path.length > 0) {
-      results.push([...path]);
-      return;
-    }
-    if (path.length >= maxHops) return;
-
-    const neighbors = adj.get(nodeId) ?? [];
-    for (const edge of neighbors) {
-      if (visited.has(edge.toId)) continue;
-      visited.add(edge.toId);
-      path.push(edge);
-      dfs(edge.toId, visited, path);
-      path.pop();
-      visited.delete(edge.toId);
-    }
-  };
-
-  dfs('origin', new Set(['origin']), []);
-  return results;
-}
-
-function toLeg(edge: GraphEdge): ILeg {
+  const result =
+    mode === 'cab'
+      ? await provider.getDrivingLeg({ origin: from, destination: to })
+      : await provider.getWalkingLeg({ origin: from, destination: to });
+  const metrics = computeLegMetrics(result.distanceKm, fareMap[mode]);
   return {
-    mode: edge.mode,
-    fromPlace: edge.fromPlace,
-    toPlace: edge.toPlace,
-    distanceKm: edge.distanceKm,
-    durationMin: edge.durationMin,
-    fareMin: edge.fareMin,
-    fareMax: edge.fareMax,
-    comfortScore: edge.comfortScore,
-    switchableModes: edge.switchableModes,
+    mode,
+    fromPlace: from,
+    toPlace: to,
+    distanceKm: round1(result.distanceKm),
+    durationMin: result.durationMin > 0 ? round1(result.durationMin) : metrics.durationMin,
+    fareMin: metrics.fareMin,
+    fareMax: metrics.fareMax,
+    comfortScore: metrics.comfortScore,
+    switchableModes: buildSwitchableModes(mode, result.distanceKm),
+    polyline: result.polyline || estimatedPolyline(from, to),
+    dataConfidence: 'provider',
   };
+}
+
+function chooseTransitPair(
+  origins: TransitStop[],
+  destinations: TransitStop[],
+): { origin: TransitStop; destination: TransitStop; modes: TransportMode[] } | null {
+  const pairs = origins.flatMap((origin) =>
+    destinations.map((destination) => ({
+      origin,
+      destination,
+      modes: origin.modes.filter((mode) => destination.modes.includes(mode)),
+      accessDistance: origin.distanceKm + destination.distanceKm,
+    })),
+  );
+  const compatible = pairs
+    .filter((pair) => pair.modes.length > 0)
+    .sort((a, b) => a.accessDistance - b.accessDistance);
+  const pair = compatible[0];
+  return pair ? { origin: pair.origin, destination: pair.destination, modes: pair.modes } : null;
+}
+
+function stopAccessMode(stop: TransitStop): 'cab' | 'walk' {
+  return stop.distanceKm <= 3.5 ? 'walk' : 'cab';
 }
 
 function scoreAndAggregateRoute(
@@ -396,30 +210,24 @@ function scoreAndAggregateRoute(
     Math.round((legs.reduce((sum, leg) => sum + leg.comfortScore, 0) / legs.length) * 100) / 100;
 
   let penaltySum = 0;
-  let prevMode: TransportMode | null = null;
+  let previousMode: TransportMode | null = null;
   for (const leg of legs) {
     const midFare = (leg.fareMin + leg.fareMax) / 2;
-    const transferPenalty = prevMode !== null && prevMode !== leg.mode ? weights.changePenalty : 0;
+    const transferPenalty =
+      previousMode !== null && previousMode !== leg.mode ? weights.changePenalty : 0;
     const comfortPenalty = (5 - leg.comfortScore) * weights.comfortWeight;
     penaltySum +=
       leg.durationMin * weights.timeWeight +
       midFare * weights.costWeight +
       comfortPenalty +
       transferPenalty;
-    prevMode = leg.mode;
+    previousMode = leg.mode;
   }
 
-  // Higher recommendationScore is better (invert penalty with positive baseline)
-  const recommendationScore = Math.round((10000 - penaltySum) * 100) / 100;
   const withinBudget = budget === undefined ? true : totalFareMax <= budget;
-
   const labels: RouteLabel[] = [];
   if (budget !== undefined) {
-    if (withinBudget) {
-      labels.push('Within your budget', 'Within my budget');
-    } else {
-      labels.push('Over your budget');
-    }
+    labels.push(withinBudget ? 'Within your budget' : 'Over your budget');
   }
 
   return {
@@ -432,107 +240,193 @@ function scoreAndAggregateRoute(
     comfortScoreAvg,
     fareLabel: 'approx.',
     withinBudget,
-    recommendationScore,
+    recommendationScore: Math.round((10000 - penaltySum) * 100) / 100,
   };
 }
 
 function routeSignature(legs: ILeg[]): string {
-  return legs.map((l) => `${l.mode}:${l.fromPlace.name}->${l.toPlace.name}`).join('|');
+  return legs
+    .map(
+      (leg) =>
+        `${leg.mode}:${leg.fromPlace.lat.toFixed(4)},${leg.fromPlace.lng.toFixed(4)}>${leg.toPlace.lat.toFixed(4)},${leg.toPlace.lng.toFixed(4)}`,
+    )
+    .join('|');
 }
 
 function assignComparisonLabels(routes: ScoredRoute[]): void {
   if (routes.length === 0) return;
-
-  const pickBest = (comparator: (a: ScoredRoute, b: ScoredRoute) => number): ScoredRoute =>
-    [...routes].sort(comparator)[0];
-
-  const cheapest = pickBest(
+  const cheapest = [...routes].sort(
     (a, b) => a.totalFareMin - b.totalFareMin || a.totalDurationMin - b.totalDurationMin,
-  );
-  const fastest = pickBest(
+  )[0];
+  const fastest = [...routes].sort(
     (a, b) => a.totalDurationMin - b.totalDurationMin || a.totalFareMin - b.totalFareMin,
-  );
-  const fewestChanges = pickBest(
+  )[0];
+  const fewest = [...routes].sort(
     (a, b) => a.changes - b.changes || a.totalDurationMin - b.totalDurationMin,
-  );
-  const recommended = pickBest((a, b) => b.recommendationScore - a.recommendationScore);
+  )[0];
+  const recommended = [...routes].sort((a, b) => b.recommendationScore - a.recommendationScore)[0];
 
-  const addLabel = (route: ScoredRoute, label: RouteLabel) => {
-    if (!route.labels.includes(label)) {
-      route.labels.unshift(label);
-    }
-  };
-
-  addLabel(fewestChanges, 'Fewest changes');
-  addLabel(fastest, 'Fastest');
-  addLabel(cheapest, 'Cheapest');
-  addLabel(recommended, 'Recommended');
+  for (const [route, label] of [
+    [fewest, 'Fewest changes'],
+    [fastest, 'Fastest'],
+    [cheapest, 'Cheapest'],
+    [recommended, 'Recommended'],
+  ] as Array<[ScoredRoute, RouteLabel]>) {
+    if (!route.labels.includes(label)) route.labels.unshift(label);
+  }
 }
 
-/** Multi-leg route planning and per-leg mode recalculation service. */
 export class RouteEngineService {
-  constructor(private readonly fareConfigOverride?: FareConfigMap) {}
+  constructor(
+    private readonly fareConfigOverrideOrProvider?: FareConfigMap | RoutingProvider,
+    private readonly routingProviderOverride?: RoutingProvider,
+    private readonly transitStopProvider?: TransitStopProvider,
+  ) {}
 
   private async getFareMap(): Promise<FareConfigMap> {
-    return this.fareConfigOverride ?? (await loadActiveFareConfigs());
+    if (this.fareConfigOverrideOrProvider && 'train' in this.fareConfigOverrideOrProvider) {
+      return this.fareConfigOverrideOrProvider as FareConfigMap;
+    }
+    return loadActiveFareConfigs();
+  }
+
+  private getRoutingProvider(): RoutingProvider | undefined {
+    if (this.routingProviderOverride) return this.routingProviderOverride;
+    if (this.fareConfigOverrideOrProvider && 'getDrivingLeg' in this.fareConfigOverrideOrProvider) {
+      return this.fareConfigOverrideOrProvider;
+    }
+    return undefined;
   }
 
   async searchRoutes(input: RouteSearchInput): Promise<RouteSearchResponse> {
-    const fareMap = await this.getFareMap();
-    const weights: RouteWeights = { ...DEFAULT_WEIGHTS, ...input.weights };
-    const adj = buildAdjacencyGraph(input.from, input.to, fareMap);
-
-    const dijkstraProfiles: Array<{ weights: RouteWeights; maxBudget?: number }> = [
-      { weights },
-      { weights: { timeWeight: 0.05, costWeight: 1.0, comfortWeight: 0, changePenalty: 5 } },
-      { weights: { timeWeight: 1.0, costWeight: 0.01, comfortWeight: 0, changePenalty: 5 } },
-      { weights: { timeWeight: 0.1, costWeight: 0.05, comfortWeight: 0, changePenalty: 500 } },
-      { weights, maxBudget: input.budget },
-    ];
-
-    const candidateMap = new Map<string, ScoredRoute>();
-
-    const registerEdges = (edges: GraphEdge[] | null) => {
-      if (!edges || edges.length === 0) return;
-      const legs = edges.map(toLeg);
-      const sig = routeSignature(legs);
-      if (!candidateMap.has(sig)) {
-        candidateMap.set(sig, scoreAndAggregateRoute(legs, input.budget, weights));
-      }
-    };
-
-    for (const profile of dijkstraProfiles) {
-      registerEdges(runDijkstra(adj, profile.weights, profile.maxBudget));
+    if (!isInMaharashtra(input.from) || !isInMaharashtra(input.to)) {
+      throw new AppError(
+        'Limited data for this area. Wayfare currently supports pinned locations in Maharashtra.',
+        422,
+        'LIMITED_AREA_COVERAGE',
+      );
     }
 
-    for (const pathEdges of enumerateCandidatePaths(adj)) {
-      registerEdges(pathEdges);
+    const fareMap = await this.getFareMap();
+    const provider = this.getRoutingProvider();
+    const weights: RouteWeights = { ...DEFAULT_WEIGHTS, ...input.weights };
+    const directDistance = estimateRoutedKm(input.from, input.to);
+    const candidateMap = new Map<string, ScoredRoute>();
+    let coverageNotice: string | undefined;
+
+    const addCandidate = (legs: ILeg[]) => {
+      if (legs.length === 0) return;
+      if (
+        legs[legs.length - 1].toPlace.lat !== input.to.lat ||
+        legs[legs.length - 1].toPlace.lng !== input.to.lng
+      )
+        return;
+      const route = scoreAndAggregateRoute(legs, input.budget, weights);
+      const signature = routeSignature(legs);
+      if (!candidateMap.has(signature)) candidateMap.set(signature, route);
+    };
+
+    const cabLeg = await tryProviderLeg(provider, 'cab', input.from, input.to, fareMap);
+    addCandidate([cabLeg]);
+
+    if (directDistance <= 40) {
+      const walkLeg = await tryProviderLeg(provider, 'walk', input.from, input.to, fareMap);
+      addCandidate([walkLeg]);
+      addCandidate([makeEstimatedLeg('bus', input.from, input.to, directDistance, fareMap)]);
+    }
+
+    if (directDistance >= 20 && this.transitStopProvider) {
+      try {
+        const [originStops, destinationStops] = await Promise.all([
+          this.transitStopProvider.findNearbyStops(input.from),
+          this.transitStopProvider.findNearbyStops(input.to),
+        ]);
+        const pair = chooseTransitPair(originStops, destinationStops);
+        if (pair) {
+          const trunkDistance = estimateRoutedKm(pair.origin.place, pair.destination.place);
+          for (const mode of pair.modes) {
+            const legs: ILeg[] = [];
+            if (pair.origin.distanceKm > 0.15) {
+              legs.push(
+                await tryProviderLeg(
+                  provider,
+                  stopAccessMode(pair.origin),
+                  input.from,
+                  pair.origin.place,
+                  fareMap,
+                ),
+              );
+            }
+            legs.push(
+              makeEstimatedLeg(
+                mode,
+                pair.origin.place,
+                pair.destination.place,
+                trunkDistance,
+                fareMap,
+              ),
+            );
+            if (pair.destination.distanceKm > 0.15) {
+              legs.push(
+                await tryProviderLeg(
+                  provider,
+                  stopAccessMode(pair.destination),
+                  pair.destination.place,
+                  input.to,
+                  fareMap,
+                ),
+              );
+            } else if (legs[legs.length - 1]?.toPlace !== input.to) {
+              legs.push(
+                await tryProviderLeg(provider, 'walk', pair.destination.place, input.to, fareMap),
+              );
+            }
+            addCandidate(legs);
+          }
+        } else {
+          coverageNotice =
+            'Limited data for this area: no nearby OSM transit stops form a compatible corridor. Showing available road routes only.';
+        }
+      } catch (error) {
+        logger.warn('Transit stop lookup failed; using road-only route options', {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        coverageNotice =
+          'Limited data for this area: transit stop data is temporarily unavailable. Showing available road routes only.';
+      }
+    } else if (directDistance >= 20) {
+      coverageNotice =
+        'Limited data for this area: transit corridor data is unavailable. Showing available road routes only.';
+    }
+
+    if (directDistance >= 20 && !candidateMap.size) {
+      throw new AppError(
+        'Limited data for this area. No usable route could be calculated.',
+        422,
+        'LIMITED_AREA_COVERAGE',
+      );
     }
 
     const allRoutes = Array.from(candidateMap.values());
     assignComparisonLabels(allRoutes);
-
     allRoutes.sort((a, b) => {
-      const aRec = a.labels.includes('Recommended') ? 1 : 0;
-      const bRec = b.labels.includes('Recommended') ? 1 : 0;
-      if (aRec !== bRec) return bRec - aRec;
-      return b.recommendationScore - a.recommendationScore;
+      const aRecommended = a.labels.includes('Recommended') ? 1 : 0;
+      const bRecommended = b.labels.includes('Recommended') ? 1 : 0;
+      return bRecommended - aRecommended || b.recommendationScore - a.recommendationScore;
     });
 
-    const budgetConstrainedEdges = runDijkstra(adj, weights, input.budget);
-    let bestWithinBudget: ScoredRoute | null = null;
-    if (budgetConstrainedEdges) {
-      const sig = routeSignature(budgetConstrainedEdges.map(toLeg));
-      bestWithinBudget =
-        allRoutes.find((r) => routeSignature(r.legs) === sig) ??
-        scoreAndAggregateRoute(budgetConstrainedEdges.map(toLeg), input.budget, weights);
-    } else {
-      bestWithinBudget = allRoutes.find((r) => r.withinBudget) ?? null;
+    if (allRoutes.length === 0) {
+      throw new AppError(
+        'Limited data for this area. No usable route could be calculated.',
+        422,
+        'LIMITED_AREA_COVERAGE',
+      );
     }
 
     const routes = input.withinBudgetOnly
       ? allRoutes.filter((route) => route.withinBudget)
       : allRoutes;
+    const bestWithinBudget = allRoutes.find((route) => route.withinBudget) ?? null;
 
     return {
       routes,
@@ -542,6 +436,7 @@ export class RouteEngineService {
         travellers: input.travellers,
         budget: input.budget,
         currency: 'INR',
+        ...(coverageNotice ? { coverageNotice } : {}),
       },
     };
   }
@@ -566,49 +461,53 @@ export class RouteEngineService {
     }
 
     const fareMap = await this.getFareMap();
-    const config = fareMap[newMode];
-    const recalculated = computeLegMetrics(targetLeg.distanceKm, config);
-
-    const updatedLegs: ILeg[] = route.legs.map((leg, idx) => {
-      if (idx !== legIndex) return leg;
-      const availablePool = Array.from(new Set([leg.mode, ...leg.switchableModes]));
-      return {
-        ...leg,
-        mode: newMode,
-        durationMin: recalculated.durationMin,
-        fareMin: recalculated.fareMin,
-        fareMax: recalculated.fareMax,
-        comfortScore: recalculated.comfortScore,
-        switchableModes: availablePool.filter((m) => m !== newMode),
-      };
-    });
-
-    const scored = scoreAndAggregateRoute(updatedLegs, budget, DEFAULT_WEIGHTS);
-    const preservedMetaLabels = route.labels.filter(
-      (label) =>
-        label === 'Recommended' ||
-        label === 'Cheapest' ||
-        label === 'Fastest' ||
-        label === 'Fewest changes',
-    );
-    for (const label of preservedMetaLabels) {
-      if (!scored.labels.includes(label)) {
-        scored.labels.unshift(label);
-      }
+    let recalculatedLeg: ILeg;
+    if (newMode === 'cab' || newMode === 'walk') {
+      recalculatedLeg = await tryProviderLeg(
+        this.getRoutingProvider(),
+        newMode,
+        targetLeg.fromPlace,
+        targetLeg.toPlace,
+        fareMap,
+      );
+    } else {
+      recalculatedLeg = makeEstimatedLeg(
+        newMode,
+        targetLeg.fromPlace,
+        targetLeg.toPlace,
+        targetLeg.distanceKm,
+        fareMap,
+      );
     }
 
-    const budgetWarning = budget !== undefined ? !scored.withinBudget : false;
+    const updatedLegs = route.legs.map((leg, index) =>
+      index === legIndex
+        ? {
+            ...recalculatedLeg,
+            switchableModes: Array.from(
+              new Set([leg.mode, ...leg.switchableModes].filter((mode) => mode !== newMode)),
+            ),
+          }
+        : leg,
+    );
+    const scored = scoreAndAggregateRoute(updatedLegs, budget, DEFAULT_WEIGHTS);
+    const preservedLabels = route.labels.filter((label) =>
+      ['Recommended', 'Cheapest', 'Fastest', 'Fewest changes'].includes(label),
+    );
+    for (const label of preservedLabels) {
+      if (!scored.labels.includes(label)) scored.labels.unshift(label);
+    }
 
     return {
       route: scored,
-      budgetWarning,
+      budgetWarning: budget !== undefined ? !scored.withinBudget : false,
       fareLabel: 'approx.',
       estimatedTotal: {
         perPersonMin: scored.totalFareMin,
         perPersonMax: scored.totalFareMax,
         min: scored.totalFareMin * travellers,
         max: scored.totalFareMax * travellers,
-        currency: config.currency,
+        currency: fareMap[newMode].currency,
         isApprox: true,
       },
     };

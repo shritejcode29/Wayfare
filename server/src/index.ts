@@ -6,9 +6,10 @@ import { AnthropicAiService } from './services/ai.service.js';
 import { AuthService } from './services/auth.service.js';
 import { RedisCacheService } from './services/cache.service.js';
 import { GeocodeService } from './services/geocode.service.js';
-import { MapsService } from './services/maps.service.js';
+import { MapsService, OpenRouteServiceProvider } from './services/maps.service.js';
 import { PlacesService } from './services/places.service.js';
 import { RouteEngineService } from './services/routeEngine.service.js';
+import { OverpassTransitStopProvider } from './services/transitStops.service.js';
 import { MongooseSavedPlacesService } from './services/savedPlaces.service.js';
 import { MongooseTripsService } from './services/trips.service.js';
 import { logger } from './utils/logger.js';
@@ -42,8 +43,14 @@ async function bootstrap(): Promise<void> {
   });
 
   const geocodeService = new GeocodeService(cacheService);
-  const mapsService = new MapsService(env.GOOGLE_MAPS_API_KEY, cacheService);
-  const routeEngine = new RouteEngineService();
+  const routingProvider = new OpenRouteServiceProvider(
+    env.ORS_BASE_URL,
+    env.ORS_API_KEY,
+    cacheService,
+  );
+  const mapsService = new MapsService(routingProvider, cacheService);
+  const transitStopProvider = new OverpassTransitStopProvider(env.OVERPASS_BASE_URL, cacheService);
+  const routeEngine = new RouteEngineService(undefined, routingProvider, transitStopProvider);
   const aiService = new AnthropicAiService(
     {
       apiKey: env.ANTHROPIC_API_KEY,
