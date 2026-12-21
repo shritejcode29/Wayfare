@@ -14,7 +14,7 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
   ];
   const encodedPolyline = encodePolyline(sampleRoutePoints);
 
-  it('encodes and decodes Google polylines accurately', () => {
+  it('encodes and decodes route polylines accurately', () => {
     const decoded = decodePolyline(encodedPolyline);
     expect(decoded).toHaveLength(sampleRoutePoints.length);
     expect(decoded[0].lat).toBeCloseTo(18.5204, 4);
@@ -23,52 +23,42 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
     expect(decoded[3].lng).toBeCloseTo(72.9133, 4);
   });
 
-  it('samples corridor points, deduplicates, classifies categories, ranks by rating+distance, and caches', async () => {
+  it('samples corridor points, deduplicates, classifies categories, ranks by distance, and caches', async () => {
     const cache = new InMemoryCacheService();
     const cacheWrite = jest.spyOn(cache, 'set');
     let callCount = 0;
 
     const mockFetch = jest.fn<FetchLike>(async () => {
       callCount++;
-      // Return overlapping duplicate Powai Lake across sample calls plus distinct stops
+      // Return overlapping OSM elements across sample calls.
       return new Response(
         JSON.stringify({
-          places: [
+          elements: [
             {
-              id: 'place-powai-lake',
-              displayName: { text: 'Powai Lake' },
-              formattedAddress: 'Powai, Mumbai',
-              location: { latitude: 19.1269, longitude: 72.9046 },
-              rating: 4.6,
-              types: ['natural_feature', 'tourist_attraction'],
-              primaryType: 'natural_feature',
+              type: 'way',
+              id: 100,
+              center: { lat: 19.1269, lon: 72.9046 },
+              tags: { name: 'Powai Lake', natural: 'water', water: 'lake' },
             },
             {
-              id: 'place-cafe',
-              displayName: { text: 'Hiranandani Espresso Bar' },
-              formattedAddress: 'Powai Plaza, Mumbai',
-              location: { latitude: 19.1195, longitude: 72.911 },
-              rating: 4.4,
-              types: ['cafe', 'restaurant'],
-              primaryType: 'cafe',
+              type: 'node',
+              id: 101,
+              lat: 19.1195,
+              lon: 72.911,
+              tags: { name: 'Hiranandani Espresso Bar', amenity: 'cafe' },
             },
             {
-              id: 'place-far-low',
-              displayName: { text: 'Far Landmark' },
-              formattedAddress: 'Far away',
-              location: { latitude: 19.19, longitude: 72.81 },
-              rating: 3.4,
-              types: ['tourist_attraction'],
-              primaryType: 'tourist_attraction',
+              type: 'node',
+              id: 102,
+              lat: 19.19,
+              lon: 72.81,
+              tags: { name: 'Far Landmark', tourism: 'attraction' },
             },
             {
-              id: 'place-hill',
-              displayName: { text: 'Sameer Hill Viewpoint' },
-              formattedAddress: 'IIT Bombay, Powai',
-              location: { latitude: 19.1319, longitude: 72.915 },
-              rating: 4.8,
-              types: ['park', 'scenic_spot'],
-              primaryType: 'scenic_spot',
+              type: 'way',
+              id: 103,
+              center: { lat: 19.1319, lon: 72.915 },
+              tags: { name: 'Sameer Hill Viewpoint', leisure: 'park' },
             },
           ],
         }),
@@ -76,7 +66,7 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
       );
     });
 
-    const placesService = new PlacesService('test-maps-key', cache, mockFetch);
+    const placesService = new PlacesService('https://overpass.test/api', cache, mockFetch);
     const app = createApp({ corsOrigins: ['http://localhost:5173'], placesService });
 
     const first = await request(app)
@@ -89,7 +79,7 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
     expect(callCount).toBe(4);
     expect(cacheWrite.mock.calls[0]?.[2]).toBe(300);
 
-    // Deduplicated to 4 unique places despite 4 sample queries returning overlaps
+    // Deduplicated to four unique OSM elements despite overlapping sample responses.
     expect(first.body.places).toHaveLength(4);
     const categories = first.body.places.map((p: { category: string }) => p.category);
     expect(categories).toContain('lake');
@@ -97,11 +87,11 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
     expect(categories).toContain('food');
     expect(categories).toContain('landmark');
 
-    // Highest rating + closest to route ranks first; far low-rated place ranks last
+    // Places closer to the route rank first.
     expect(first.body.places[0].name).toBe('Sameer Hill Viewpoint');
     expect(first.body.places[first.body.places.length - 1].name).toBe('Far Landmark');
 
-    // Second request hits Redis/cache with zero additional Google Places calls
+    // Second request uses cache without another Overpass request.
     const second = await request(app)
       .get('/api/places/along-route')
       .query({ polyline: encodedPolyline, radiusMeters: 3500, limit: 10 });
@@ -111,35 +101,24 @@ describe('Step 7: Polyline utils, PlacesService, and GET /api/places/along-route
     expect(callCount).toBe(4);
   });
 
-  it('validates query params and handles missing key or upstream errors', async () => {
-    const noKeyApp = createApp({
-      corsOrigins: ['http://localhost:5173'],
-      placesService: new PlacesService(undefined, new InMemoryCacheService(), jest.fn()),
-    });
-
-    const badQuery = await request(noKeyApp).get('/api/places/along-route');
-    expect(badQuery.status).toBe(400);
-    expect(badQuery.body.error.code).toBe('VALIDATION_ERROR');
-
-    const noKeyRes = await request(noKeyApp)
-      .get('/api/places/along-route')
-      .query({ polyline: encodedPolyline });
-    expect(noKeyRes.status).toBe(503);
-    expect(noKeyRes.body.error.code).toBe('PLACES_NOT_CONFIGURED');
-
-    const upstreamFailApp = createApp({
+  it('validates query params and reports upstream errors', async () => {
+    const app = createApp({
       corsOrigins: ['http://localhost:5173'],
       placesService: new PlacesService(
-        'test-key',
+        'https://overpass.test/api',
         new InMemoryCacheService(),
         jest.fn<FetchLike>(async () => new Response('Server error', { status: 500 })),
       ),
     });
 
-    const failRes = await request(upstreamFailApp)
+    const badQuery = await request(app).get('/api/places/along-route');
+    expect(badQuery.status).toBe(400);
+    expect(badQuery.body.error.code).toBe('VALIDATION_ERROR');
+
+    const failRes = await request(app)
       .get('/api/places/along-route')
       .query({ polyline: encodedPolyline });
     expect(failRes.status).toBe(502);
-    expect(failRes.body.error.code).toBe('PLACES_API_ERROR');
+    expect(failRes.body.error.code).toBe('OSM_PLACES_UPSTREAM_ERROR');
   });
 });

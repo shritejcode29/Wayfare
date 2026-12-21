@@ -10,4 +10,5 @@ export * from './route.schema.js';
 export * from './routeSearch.schema.js';
 export * from './savedPlace.schema.js';
 export * from './trip.schema.js';
+export * from './timetable.schema.js';
 export * from './user.schema.js';

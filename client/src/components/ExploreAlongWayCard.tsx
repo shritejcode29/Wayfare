@@ -123,7 +123,9 @@ export default function ExploreAlongWayCard({
                           </p>
                         )}
                         <p className="text-[11px] font-light text-wayfare-textSecondary">
-                          {place.rating ? `★ ${place.rating.toFixed(1)}` : 'Rated stop'}
+                          {place.rating !== null && place.rating !== undefined
+                            ? `★ ${place.rating.toFixed(1)}`
+                            : 'OpenStreetMap data'}
                           {place.distanceFromRouteKm !== undefined
                             ? ` · ${place.distanceFromRouteKm} km from route`
                             : place.detourMin !== undefined

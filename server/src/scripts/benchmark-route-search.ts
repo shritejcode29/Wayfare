@@ -12,6 +12,7 @@ const input = {
     category: 'destination' as const,
   },
   date: new Date('2027-01-12T00:00:00.000Z'),
+  departureTime: '08:00',
   travellers: 2,
   budget: 1000,
   withinBudgetOnly: false,

@@ -46,7 +46,7 @@ export default function TripPlannerPanel({
         name: string;
         lat: number;
         lng: number;
-        googlePlaceId?: string;
+        osmPlaceId?: string;
         category?: string;
       },
       fallbackCategory: 'origin' | 'destination' | 'other',
@@ -66,7 +66,7 @@ export default function TripPlannerPanel({
         name: place.name,
         lat: place.lat,
         lng: place.lng,
-        googlePlaceId: place.googlePlaceId,
+        osmPlaceId: place.osmPlaceId,
         category: categories.includes(category) ? category : fallbackCategory,
       };
     };

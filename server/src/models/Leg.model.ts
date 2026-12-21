@@ -60,10 +60,26 @@ export const LegSchema = new Schema<ILeg>(
     },
     dataConfidence: {
       type: String,
-      enum: ['provider', 'estimated'],
+      enum: ['provider', 'scheduled', 'estimated'],
       required: true,
       default: 'estimated',
     },
+    scheduledDepartureAt: { type: String, default: undefined },
+    scheduledArrivalAt: { type: String, default: undefined },
+    nextDepartures: {
+      type: [
+        new Schema(
+          {
+            departureAt: { type: String, required: true },
+            arrivalAt: { type: String, required: true },
+            serviceName: { type: String, required: true },
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
+    bookingUrl: { type: String, default: undefined },
   },
   { _id: false },
 );

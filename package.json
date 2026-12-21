@@ -14,6 +14,7 @@
     "dev:client": "npm run dev --workspace=client",
     "build": "npm run build --workspace=server && npm run build --workspace=client",
     "seed": "npm run seed --workspace=server",
+    "timetables:import": "npm run timetables:import --workspace=server",
     "typecheck": "npm run typecheck --workspace=server && npm run typecheck --workspace=client",
     "test": "npm run test:server && npm run test:client",
     "test:server": "npm run test --workspace=server",

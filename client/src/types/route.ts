@@ -14,7 +14,7 @@ export interface RoutePlace {
   name: string;
   lat: number;
   lng: number;
-  googlePlaceId?: string;
+  osmPlaceId?: string;
   category: string;
 }
 
@@ -29,7 +29,15 @@ export interface RouteLeg {
   comfortScore: number;
   switchableModes: TransportMode[];
   polyline?: string;
-  dataConfidence?: 'provider' | 'estimated';
+  dataConfidence?: 'provider' | 'scheduled' | 'estimated';
+  scheduledDepartureAt?: string;
+  scheduledArrivalAt?: string;
+  nextDepartures?: Array<{
+    departureAt: string;
+    arrivalAt: string;
+    serviceName: string;
+  }>;
+  bookingUrl?: string;
 }
 
 export interface ScoredRoute {
@@ -72,7 +80,7 @@ export interface RecalculateRouteResponse {
 
 export interface ExplorePlace {
   id: string;
-  googlePlaceId?: string;
+  osmPlaceId?: string;
   name: string;
   category: string;
   note?: string;

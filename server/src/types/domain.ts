@@ -40,7 +40,7 @@ export interface IPlace {
   name: string;
   lat: number;
   lng: number;
-  googlePlaceId?: string;
+  osmPlaceId?: string;
   category: PlaceCategory;
 }
 
@@ -62,7 +62,15 @@ export interface ILeg {
   comfortScore: number;
   switchableModes: TransportMode[];
   polyline?: string;
-  dataConfidence: 'provider' | 'estimated';
+  dataConfidence: 'provider' | 'scheduled' | 'estimated';
+  scheduledDepartureAt?: string;
+  scheduledArrivalAt?: string;
+  nextDepartures?: Array<{
+    departureAt: string;
+    arrivalAt: string;
+    serviceName: string;
+  }>;
+  bookingUrl?: string;
 }
 
 export interface IRoute {

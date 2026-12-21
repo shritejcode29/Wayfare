@@ -36,6 +36,7 @@ const emptyValues: TripSearchParams = {
   from: { name: '', lat: null, lng: null },
   to: { name: '', lat: null, lng: null },
   date: '2027-01-12',
+  departureTime: '08:00',
   travellers: 2,
   budget: 1000,
 };

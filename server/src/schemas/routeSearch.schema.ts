@@ -14,6 +14,10 @@ export const routeSearchSchema = z.object({
   from: placeSchema,
   to: placeSchema,
   date: z.coerce.date(),
+  departureTime: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Departure time must use 24-hour HH:mm format')
+    .default('08:00'),
   travellers: z.number().int().min(1).max(50).default(1),
   budget: z.number().min(0, 'Budget cannot be negative'),
   withinBudgetOnly: z.boolean().default(false),

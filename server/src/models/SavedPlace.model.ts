@@ -19,7 +19,7 @@ export const SavedPlaceSchema = new Schema<ISavedPlaceDoc>(
 );
 
 SavedPlaceSchema.index({ user: 1, createdAt: -1 });
-SavedPlaceSchema.index({ user: 1, googlePlaceId: 1 }, { sparse: true });
+SavedPlaceSchema.index({ user: 1, osmPlaceId: 1 }, { sparse: true });
 
 export type SavedPlaceDocument = HydratedDocument<ISavedPlaceDoc>;
 export const SavedPlaceModel = model<ISavedPlaceDoc>('SavedPlace', SavedPlaceSchema);

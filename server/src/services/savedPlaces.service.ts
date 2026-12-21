@@ -15,7 +15,7 @@ function serializePlace(place: {
   name: string;
   lat: number;
   lng: number;
-  googlePlaceId?: string;
+  osmPlaceId?: string;
   category: string;
   createdAt?: Date;
 }) {
@@ -24,7 +24,7 @@ function serializePlace(place: {
     name: place.name,
     lat: place.lat,
     lng: place.lng,
-    googlePlaceId: place.googlePlaceId,
+    osmPlaceId: place.osmPlaceId,
     category: place.category,
     createdAt: place.createdAt,
   };

@@ -4,6 +4,7 @@ export interface IUserDoc {
   name: string;
   email: string;
   passwordHash: string;
+  role: 'user' | 'admin';
   refreshTokenHash?: string;
   savedPlaces: Types.ObjectId[];
 }
@@ -26,6 +27,12 @@ export const UserSchema = new Schema<IUserDoc>(
     passwordHash: {
       type: String,
       required: true,
+    },
+    role: {
+      type: String,
+      enum: ['user', 'admin'],
+      required: true,
+      default: 'user',
     },
     refreshTokenHash: {
       type: String,

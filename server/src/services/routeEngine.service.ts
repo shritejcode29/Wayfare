@@ -21,6 +21,7 @@ import {
 import { estimateRoutedKm } from './hubGraph.service.js';
 import type { RoutingProvider } from './maps.service.js';
 import type { TransitStop, TransitStopProvider } from './transitStops.service.js';
+import type { ScheduledDeparture, TimetableSearchProvider } from './timetable.service.js';
 import { logger } from '../utils/logger.js';
 
 export interface ScoredRoute extends IRoute {
@@ -136,6 +137,62 @@ function makeEstimatedLeg(
     switchableModes: buildSwitchableModes(mode, distanceKm),
     polyline: estimatedPolyline(from, to),
     dataConfidence: 'estimated',
+  };
+}
+
+function makeScheduledLeg(
+  departure: ScheduledDeparture,
+  fareMap: FareConfigMap,
+  nextDepartures: ScheduledDeparture[],
+): ILeg {
+  const durationMin = Math.max(
+    1,
+    Math.round((Date.parse(departure.arrivalAt) - Date.parse(departure.departureAt)) / 60000),
+  );
+  const metrics = computeLegMetrics(departure.distanceKm, fareMap[departure.mode]);
+  return {
+    mode: departure.mode,
+    fromPlace: {
+      name: departure.fromStation.name,
+      lat: departure.fromStation.lat,
+      lng: departure.fromStation.lng,
+      category: 'transit',
+    },
+    toPlace: {
+      name: departure.toStation.name,
+      lat: departure.toStation.lat,
+      lng: departure.toStation.lng,
+      category: 'transit',
+    },
+    distanceKm: round1(departure.distanceKm),
+    durationMin,
+    fareMin: metrics.fareMin,
+    fareMax: metrics.fareMax,
+    comfortScore: metrics.comfortScore,
+    switchableModes: buildSwitchableModes(departure.mode, departure.distanceKm),
+    polyline: estimatedPolyline(
+      {
+        name: departure.fromStation.name,
+        lat: departure.fromStation.lat,
+        lng: departure.fromStation.lng,
+        category: 'transit',
+      },
+      {
+        name: departure.toStation.name,
+        lat: departure.toStation.lat,
+        lng: departure.toStation.lng,
+        category: 'transit',
+      },
+    ),
+    dataConfidence: 'scheduled',
+    scheduledDepartureAt: departure.departureAt,
+    scheduledArrivalAt: departure.arrivalAt,
+    nextDepartures: nextDepartures.slice(0, 3).map((next) => ({
+      departureAt: next.departureAt,
+      arrivalAt: next.arrivalAt,
+      serviceName: next.serviceName,
+    })),
+    bookingUrl: departure.bookingUrl,
   };
 }
 
@@ -281,6 +338,7 @@ export class RouteEngineService {
     private readonly fareConfigOverrideOrProvider?: FareConfigMap | RoutingProvider,
     private readonly routingProviderOverride?: RoutingProvider,
     private readonly transitStopProvider?: TransitStopProvider,
+    private readonly timetableProvider?: TimetableSearchProvider,
   ) {}
 
   private async getFareMap(): Promise<FareConfigMap> {
@@ -333,6 +391,69 @@ export class RouteEngineService {
       const walkLeg = await tryProviderLeg(provider, 'walk', input.from, input.to, fareMap);
       addCandidate([walkLeg]);
       addCandidate([makeEstimatedLeg('bus', input.from, input.to, directDistance, fareMap)]);
+    }
+
+    if (this.timetableProvider) {
+      try {
+        const departures = await this.timetableProvider.findNextDepartures({
+          origin: input.from,
+          destination: input.to,
+          date: input.date,
+          time: input.departureTime,
+        });
+        for (const departure of departures) {
+          const stationOrigin: IPlace = {
+            name: departure.fromStation.name,
+            lat: departure.fromStation.lat,
+            lng: departure.fromStation.lng,
+            category: 'transit',
+          };
+          const stationDestination: IPlace = {
+            name: departure.toStation.name,
+            lat: departure.toStation.lat,
+            lng: departure.toStation.lng,
+            category: 'transit',
+          };
+          const legs: ILeg[] = [];
+          const accessDistance = estimateRoutedKm(input.from, stationOrigin);
+          if (accessDistance > 0.15) {
+            legs.push(
+              await tryProviderLeg(
+                provider,
+                accessDistance <= 3.5 ? 'walk' : 'cab',
+                input.from,
+                stationOrigin,
+                fareMap,
+              ),
+            );
+          }
+          legs.push(makeScheduledLeg(departure, fareMap, departures));
+
+          const lastMileDistance = estimateRoutedKm(stationDestination, input.to);
+          if (lastMileDistance > 0.15) {
+            legs.push(
+              await tryProviderLeg(
+                provider,
+                lastMileDistance <= 3.5 ? 'walk' : 'cab',
+                stationDestination,
+                input.to,
+                fareMap,
+              ),
+            );
+          } else {
+            legs.push(
+              makeEstimatedLeg('walk', stationDestination, input.to, lastMileDistance, fareMap),
+            );
+          }
+          addCandidate(legs);
+        }
+      } catch (error) {
+        logger.warn('Timetable lookup failed; continuing with estimated route options', {
+          reason: error instanceof Error ? error.message : String(error),
+        });
+        coverageNotice =
+          'Limited data for this area: timetable data is temporarily unavailable. Any displayed transit times are estimates.';
+      }
     }
 
     if (directDistance >= 20 && this.transitStopProvider) {

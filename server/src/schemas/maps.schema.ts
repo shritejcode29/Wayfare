@@ -7,7 +7,7 @@ export const mapPointSchema = z.object({
   lat: z.number().min(-90, 'Latitude must be >= -90').max(90, 'Latitude must be <= 90'),
   lng: z.number().min(-180, 'Longitude must be >= -180').max(180, 'Longitude must be <= 180'),
   name: z.string().trim().max(200).optional(),
-  googlePlaceId: z.string().trim().max(255).optional(),
+  osmPlaceId: z.string().trim().max(255).optional(),
 });
 
 export const mapsLegRequestSchema = z.object({

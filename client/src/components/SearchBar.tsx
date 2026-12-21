@@ -24,6 +24,7 @@ export default function SearchBar({ initialValues, loading, onSearch }: SearchBa
   const [from, setFrom] = useState<PickedPlace>(initialValues.from);
   const [to, setTo] = useState<PickedPlace>(initialValues.to);
   const [date, setDate] = useState(initialValues.date);
+  const [departureTime, setDepartureTime] = useState(initialValues.departureTime);
   const [travellers, setTravellers] = useState(initialValues.travellers);
   const [budget, setBudget] = useState(initialValues.budget);
   const [activeMap, setActiveMap] = useState<'From' | 'To' | null>(null);
@@ -50,7 +51,7 @@ export default function SearchBar({ initialValues, loading, onSearch }: SearchBa
     }
 
     setValidationError(null);
-    onSearch({ from, to, date, travellers, budget });
+    onSearch({ from, to, date, departureTime, travellers, budget });
   };
 
   const handleCurrentLocation = () => {
@@ -143,6 +144,17 @@ export default function SearchBar({ initialValues, loading, onSearch }: SearchBa
             type="date"
             value={date}
             onChange={(event) => setDate(event.target.value)}
+            className="min-h-touch w-full rounded-input border border-wayfare-border bg-wayfare-surface px-3.5 py-2 text-sm font-normal text-wayfare-text outline-none transition-colors focus:border-wayfare-greenAccent focus:ring-2 focus:ring-wayfare-mintLight"
+          />
+        </label>
+
+        <label className="block space-y-1.5">
+          <span className="text-sm font-light text-wayfare-textSecondary">Departure time</span>
+          <input
+            type="time"
+            required
+            value={departureTime}
+            onChange={(event) => setDepartureTime(event.target.value)}
             className="min-h-touch w-full rounded-input border border-wayfare-border bg-wayfare-surface px-3.5 py-2 text-sm font-normal text-wayfare-text outline-none transition-colors focus:border-wayfare-greenAccent focus:ring-2 focus:ring-wayfare-mintLight"
           />
         </label>

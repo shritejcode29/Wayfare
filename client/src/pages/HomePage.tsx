@@ -32,6 +32,7 @@ const INITIAL_SEARCH: TripSearchParams = {
   from: { name: '', lat: null, lng: null },
   to: { name: '', lat: null, lng: null },
   date: '2027-01-12',
+  departureTime: '08:00',
   travellers: 2,
   budget: 1000,
 };
@@ -113,6 +114,7 @@ export default function HomePage() {
             category: 'destination',
           },
           date: params.date,
+          departureTime: params.departureTime,
           travellers: params.travellers,
           budget: params.budget,
         }),
@@ -143,6 +145,7 @@ export default function HomePage() {
             from: { ...fields.from },
             to: { ...fields.to },
             date: fields.date,
+            departureTime: searchParams.departureTime,
             travellers: fields.travellers,
             budget: fields.budget,
           });

@@ -17,7 +17,20 @@ export const legSchema = z
       .max(5, 'Comfort score must be 1-5'),
     switchableModes: z.array(z.enum(TRANSPORT_MODES)).default([]),
     polyline: z.string().optional(),
-    dataConfidence: z.enum(['provider', 'estimated']).default('estimated'),
+    dataConfidence: z.enum(['provider', 'scheduled', 'estimated']).default('estimated'),
+    scheduledDepartureAt: z.string().datetime({ offset: true }).optional(),
+    scheduledArrivalAt: z.string().datetime({ offset: true }).optional(),
+    nextDepartures: z
+      .array(
+        z.object({
+          departureAt: z.string().datetime({ offset: true }),
+          arrivalAt: z.string().datetime({ offset: true }),
+          serviceName: z.string().min(1),
+        }),
+      )
+      .max(3)
+      .optional(),
+    bookingUrl: z.string().url().optional(),
   })
   .refine((leg) => leg.fareMax >= leg.fareMin, {
     message: 'fareMax must be greater than or equal to fareMin',

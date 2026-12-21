@@ -1,0 +1,39 @@
+{
+  "formatVersion": 1,
+  "stations": [
+    {
+      "stationKey": "UNVERIFIED_SAMPLE_STATION",
+      "name": "UNVERIFIED SAMPLE — replace with a verified station",
+      "mode": "train",
+      "lat": null,
+      "lng": null,
+      "city": "UNVERIFIED SAMPLE"
+    }
+  ],
+  "services": [
+    {
+      "serviceKey": "UNVERIFIED_SAMPLE_SERVICE",
+      "operator": "UNVERIFIED SAMPLE",
+      "mode": "train",
+      "number": null,
+      "name": "UNVERIFIED SAMPLE — no real service data",
+      "stops": [
+        {
+          "stationKey": "UNVERIFIED_SAMPLE_STATION",
+          "sequence": 1,
+          "arrivalTime": null,
+          "departureTime": null
+        },
+        {
+          "stationKey": "REPLACE_WITH_ANOTHER_STATION_KEY",
+          "sequence": 2,
+          "arrivalTime": null,
+          "departureTime": null
+        }
+      ],
+      "daysOfOperation": [],
+      "sourceNote": "UNVERIFIED SAMPLE — not a real timetable; do not import",
+      "verified": false
+    }
+  ]
+}

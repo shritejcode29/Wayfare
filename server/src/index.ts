@@ -9,6 +9,7 @@ import { GeocodeService } from './services/geocode.service.js';
 import { MapsService, OpenRouteServiceProvider } from './services/maps.service.js';
 import { PlacesService } from './services/places.service.js';
 import { RouteEngineService } from './services/routeEngine.service.js';
+import { TimetableProvider } from './services/timetable.service.js';
 import { OverpassTransitStopProvider } from './services/transitStops.service.js';
 import { MongooseSavedPlacesService } from './services/savedPlaces.service.js';
 import { MongooseTripsService } from './services/trips.service.js';
@@ -50,7 +51,13 @@ async function bootstrap(): Promise<void> {
   );
   const mapsService = new MapsService(routingProvider, cacheService);
   const transitStopProvider = new OverpassTransitStopProvider(env.OVERPASS_BASE_URL, cacheService);
-  const routeEngine = new RouteEngineService(undefined, routingProvider, transitStopProvider);
+  const timetableProvider = new TimetableProvider(undefined, cacheService);
+  const routeEngine = new RouteEngineService(
+    undefined,
+    routingProvider,
+    transitStopProvider,
+    timetableProvider,
+  );
   const aiService = new AnthropicAiService(
     {
       apiKey: env.ANTHROPIC_API_KEY,
@@ -61,7 +68,7 @@ async function bootstrap(): Promise<void> {
     },
     routeEngine,
   );
-  const placesService = new PlacesService(env.GOOGLE_MAPS_API_KEY, cacheService);
+  const placesService = new PlacesService(env.OVERPASS_BASE_URL, cacheService);
   const tripsService = new MongooseTripsService();
   const savedPlacesService = new MongooseSavedPlacesService();
 

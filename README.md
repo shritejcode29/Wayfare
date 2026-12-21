@@ -50,6 +50,36 @@ The end-to-end search → switch leg → save trip flow runs against determinist
 
 All fares and transport totals are estimates only, labelled **approx.** Wayfare does not book tickets, guarantee schedules, or guarantee fares. Confirm details with the relevant transport provider before travelling. AI explanations are grounded in the route data returned by Wayfare's route engine and must not be treated as a source of additional price or timing information.
 
+## Timetable data format and import
+
+Wayfare shows departure times as **Scheduled** only for services imported with `verified: true`. Services default to unverified and remain unavailable to scheduled search until an administrator has checked the source and deliberately verifies the data. Unverified or missing timetable coverage produces estimated transit legs instead. Service times use India local time (`Asia/Kolkata`); the search form's departure date and time determine which upcoming services are shown.
+
+Put importable JSON files directly in `data/timetables/`. Each file has `formatVersion: 1`, a `stations` array, and a `services` array. Stations require a stable `stationKey`, name, mode (`train`, `bus`, or `metro`), latitude/longitude, and city. Services require a stable `serviceKey`, operator, mode, name, ordered stops referencing station keys, days of operation (`mon` through `sun`), a `sourceNote`, and a `verified` boolean. Each stop has a 1-based `sequence`, `arrivalTime`, and `departureTime` in 24-hour `HH:mm` format; endpoint times may be `null` for unverified services. `number`, `fareHint`, and an official HTTPS `operatorUrl` are optional. A verified metro service must include its official operator URL. See [the structure-only UNVERIFIED SAMPLE](docs/examples/unverified-timetable.sample.json); its placeholders are intentionally invalid and it is not an import file.
+
+The importer validates all JSON files before writing any records and reports file-specific errors:
+
+```powershell
+# Start MongoDB, and configure server/.env first
+$env:TIMETABLE_IMPORT_ADMIN_EMAIL = "admin@example.com"
+npm.cmd run timetables:import
+```
+
+Only an existing MongoDB user with `role: "admin"` matching `TIMETABLE_IMPORT_ADMIN_EMAIL` can run the import. Registration cannot assign this role. Provision the trusted administrator through the database operator's authenticated MongoDB shell, for example:
+
+```javascript
+db.users.updateOne({ email: 'admin@example.com' }, { $set: { role: 'admin' } });
+```
+
+After import, scheduled transit legs link to IRCTC for trains, MSRTC for buses, or the official metro URL supplied with the verified service. Wayfare does not display seat availability or claim to book tickets.
+
+## Data sources and limits
+
+- Map tiles and place identities: OpenStreetMap, rendered with Leaflet. Search and reverse geocoding use Photon and Nominatim through the API.
+- Walking/driving geometry: OpenRouteService; along-route places and OSM transit-stop fallback: Overpass. External requests are cached and use the configured server providers.
+- Scheduled departures: only administrator-verified data in `data/timetables/*.json` is treated as scheduled. Wayfare does not bundle real timetable records. Check the operator's official source before verifying imported schedules.
+- Where a verified timetable is unavailable, transit time and fare are estimates based on the configured mode formulas and typical speeds; the UI labels those legs **Estimated**. OSM stop coverage may be incomplete, and route options can therefore be limited.
+- Fares are approximate; `fareHint` is informational import metadata and does not replace the FareConfig formulas. Schedules may change; confirm departure details with the linked operator.
+
 ## Measured route-search latency
 
 The deterministic in-process route engine benchmark was run for 200 Pune → IIT Bombay searches after 20 warm-up iterations. It measured **0.13 ms p50** and **0.33 ms p95** on the development machine used for this task. This measures route-engine computation with seeded fare configuration in memory; it excludes HTTP, database, maps-provider, cache-network and AI latency. Reproduce with:

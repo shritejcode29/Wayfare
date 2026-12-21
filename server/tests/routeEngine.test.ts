@@ -3,6 +3,7 @@ import { buildFareConfigMap } from '../src/services/fareEngine.service.js';
 import type { RoutingProvider, RoutingLegResult } from '../src/services/maps.service.js';
 import { RouteEngineService } from '../src/services/routeEngine.service.js';
 import type { TransitStopProvider } from '../src/services/transitStops.service.js';
+import type { TimetableSearchProvider } from '../src/services/timetable.service.js';
 
 function mockProvider(distanceKm = 10): RoutingProvider {
   const result = (
@@ -49,6 +50,7 @@ describe('Maharashtra route engine', () => {
       from: { name: 'Shivajinagar, Pune', lat: 18.5308, lng: 73.8475, category: 'origin' },
       to: { name: 'FC Road, Pune', lat: 18.5208, lng: 73.8412, category: 'destination' },
       date: new Date('2027-01-12'),
+      departureTime: '08:00',
       travellers: 1,
       budget: 500,
     });
@@ -68,6 +70,7 @@ describe('Maharashtra route engine', () => {
       from: { name: 'Pune', lat: 18.5204, lng: 73.8567, category: 'origin' },
       to: { name: 'Nashik', lat: 19.9975, lng: 73.7898, category: 'destination' },
       date: new Date('2027-01-12'),
+      departureTime: '08:00',
       travellers: 2,
       budget: 1500,
     });
@@ -86,6 +89,7 @@ describe('Maharashtra route engine', () => {
       from: { name: 'Mumbai', lat: 19.076, lng: 72.8777, category: 'origin' },
       to: { name: 'Nagpur', lat: 21.1458, lng: 79.0882, category: 'destination' },
       date: new Date('2027-01-12'),
+      departureTime: '08:00',
       travellers: 1,
       budget: 3000,
     });
@@ -98,6 +102,94 @@ describe('Maharashtra route engine', () => {
     }
   });
 
+  it('uses verified timetable departures as scheduled and retains estimated-only fallback', async () => {
+    const origin = { name: 'Pune', lat: 18.5204, lng: 73.8567, category: 'origin' as const };
+    const destination = {
+      name: 'Nashik',
+      lat: 19.9975,
+      lng: 73.7898,
+      category: 'destination' as const,
+    };
+    const departureAt = '2027-01-12T03:45:00.000Z';
+    const arrivalAt = '2027-01-12T07:30:00.000Z';
+    const timetableProvider: TimetableSearchProvider = {
+      findNextDepartures: jest.fn(async () => [
+        {
+          serviceKey: 'verified-pune-nashik',
+          serviceName: 'Verified express',
+          operator: 'Official operator',
+          mode: 'train',
+          fromStation: {
+            id: 'pune',
+            stationKey: 'PUNE',
+            name: 'Pune Station',
+            mode: 'train',
+            lat: origin.lat,
+            lng: origin.lng,
+            city: 'Pune',
+          },
+          toStation: {
+            id: 'nashik',
+            stationKey: 'NASHIK',
+            name: 'Nashik Station',
+            mode: 'train',
+            lat: destination.lat,
+            lng: destination.lng,
+            city: 'Nashik',
+          },
+          departureAt,
+          arrivalAt,
+          distanceKm: 164,
+          bookingUrl: 'https://www.irctc.co.in/nget/train-search',
+        },
+      ]),
+    };
+    const engine = new RouteEngineService(fareMap, mockProvider(210), undefined, timetableProvider);
+    const result = await engine.searchRoutes({
+      from: origin,
+      to: destination,
+      date: new Date('2027-01-12'),
+      departureTime: '08:00',
+      travellers: 1,
+      budget: 2000,
+    });
+
+    const scheduledRoute = result.routes.find((route) =>
+      route.legs.some((leg) => leg.dataConfidence === 'scheduled'),
+    );
+    expect(scheduledRoute).toBeDefined();
+    expect(scheduledRoute?.legs.find((leg) => leg.dataConfidence === 'scheduled')).toMatchObject({
+      scheduledDepartureAt: departureAt,
+      scheduledArrivalAt: arrivalAt,
+      bookingUrl: 'https://www.irctc.co.in/nget/train-search',
+      nextDepartures: [{ departureAt, arrivalAt, serviceName: 'Verified express' }],
+    });
+    expect(scheduledRoute?.legs.at(-1)?.toPlace).toMatchObject({
+      lat: destination.lat,
+      lng: destination.lng,
+    });
+
+    const estimatedEngine = new RouteEngineService(fareMap, mockProvider(210), mockTransitStops());
+    const estimatedResult = await estimatedEngine.searchRoutes({
+      from: origin,
+      to: destination,
+      date: new Date('2027-01-12'),
+      departureTime: '08:00',
+      travellers: 1,
+      budget: 2000,
+    });
+    expect(
+      estimatedResult.routes.some((route) =>
+        route.legs.some((leg) => leg.dataConfidence === 'scheduled'),
+      ),
+    ).toBe(false);
+    expect(
+      estimatedResult.routes.some((route) =>
+        route.legs.some((leg) => leg.mode === 'train' && leg.dataConfidence === 'estimated'),
+      ),
+    ).toBe(true);
+  });
+
   it('returns limited coverage outside Maharashtra', async () => {
     const engine = new RouteEngineService(fareMap, mockProvider());
     await expect(
@@ -105,6 +197,7 @@ describe('Maharashtra route engine', () => {
         from: { name: 'Hyderabad', lat: 17.385, lng: 78.4867, category: 'origin' },
         to: { name: 'Goa', lat: 15.2993, lng: 74.124, category: 'destination' },
         date: new Date('2027-01-12'),
+        departureTime: '08:00',
         travellers: 1,
         budget: 1000,
       }),

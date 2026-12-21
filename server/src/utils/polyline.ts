@@ -5,7 +5,7 @@ export interface LatLng {
   lng: number;
 }
 
-/** Decodes a Google Maps encoded polyline string into an array of lat/lng coordinates. */
+/** Decodes an encoded polyline string into an array of lat/lng coordinates. */
 export function decodePolyline(encoded: string): LatLng[] {
   const points: LatLng[] = [];
   let index = 0;
@@ -58,7 +58,7 @@ function encodeSigned(value: number): string {
   return output;
 }
 
-/** Encodes an array of lat/lng points into a Google Maps encoded polyline string. */
+/** Encodes an array of lat/lng points into a polyline string. */
 export function encodePolyline(points: LatLng[]): string {
   let prevLat = 0;
   let prevLng = 0;

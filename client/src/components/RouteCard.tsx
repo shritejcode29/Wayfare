@@ -38,6 +38,17 @@ function formatFareRange(min: number, max: number): string {
   return `approx. ₹${min.toLocaleString('en-IN')}–₹${max.toLocaleString('en-IN')}`;
 }
 
+function formatScheduleTime(value: string): string {
+  return new Date(value).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
 function getBadgeText(route: ScoredRoute): string {
   if (route.labels.includes('Recommended')) return 'EASIEST AND MOST COMFORTABLE';
   if (route.labels.includes('Cheapest')) return 'CHEAPEST';
@@ -102,6 +113,15 @@ export default function RouteCard({
                   >
                     {formatModeLabel(leg.mode)}
                   </span>
+                  <span
+                    className={`rounded-full px-2 py-1 text-[11px] font-medium ${
+                      leg.dataConfidence === 'scheduled'
+                        ? 'bg-mode-trainBg text-mode-trainText'
+                        : 'bg-wayfare-amberBg text-wayfare-amberText'
+                    }`}
+                  >
+                    {leg.dataConfidence === 'scheduled' ? 'Scheduled' : 'Estimated'}
+                  </span>
                   <span className="text-sm font-normal text-wayfare-text">
                     {leg.fromPlace.name} to {leg.toPlace.name}
                   </span>
@@ -114,6 +134,34 @@ export default function RouteCard({
                   <span>{formatFareRange(leg.fareMin, leg.fareMax)}</span>
                 </div>
               </div>
+
+              {leg.scheduledDepartureAt && leg.scheduledArrivalAt && (
+                <p className="mt-2 text-xs text-wayfare-textSecondary">
+                  Departs {formatScheduleTime(leg.scheduledDepartureAt)} · arrives{' '}
+                  {formatScheduleTime(leg.scheduledArrivalAt)}
+                </p>
+              )}
+              {leg.nextDepartures && leg.nextDepartures.length > 0 && (
+                <div className="mt-2 text-xs text-wayfare-textSecondary">
+                  Next departures:{' '}
+                  {leg.nextDepartures
+                    .map(
+                      (departure) =>
+                        `${formatScheduleTime(departure.departureAt)} (${departure.serviceName})`,
+                    )
+                    .join(' · ')}
+                </div>
+              )}
+              {leg.bookingUrl && (
+                <a
+                  href={leg.bookingUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-2 inline-block text-xs font-medium text-wayfare-teal underline"
+                >
+                  Check availability / book
+                </a>
+              )}
 
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <span className="text-xs font-light text-wayfare-textSecondary">

@@ -177,6 +177,7 @@ export class AnthropicAiService implements AiService {
         category: 'destination',
       },
       date: new Date(`${toolInput.date}T00:00:00.000Z`),
+      departureTime: '08:00',
       travellers: toolInput.travellers,
       budget: toolInput.budget,
       withinBudgetOnly: false,

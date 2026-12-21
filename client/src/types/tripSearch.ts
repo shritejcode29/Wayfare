@@ -9,6 +9,7 @@ export interface TripSearchParams {
   from: PickedPlace;
   to: PickedPlace;
   date: string;
+  departureTime: string;
   travellers: number;
   budget: number;
 }

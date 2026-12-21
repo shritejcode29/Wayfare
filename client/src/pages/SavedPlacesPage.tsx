@@ -7,7 +7,7 @@ interface SavedPlace {
   name: string;
   lat: number;
   lng: number;
-  googlePlaceId?: string;
+  osmPlaceId?: string;
   category: string;
 }
 
@@ -15,11 +15,11 @@ interface PlaceForm {
   name: string;
   lat: string;
   lng: string;
-  googlePlaceId: string;
+  osmPlaceId: string;
   category: string;
 }
 
-const EMPTY_FORM: PlaceForm = { name: '', lat: '', lng: '', googlePlaceId: '', category: 'other' };
+const EMPTY_FORM: PlaceForm = { name: '', lat: '', lng: '', osmPlaceId: '', category: 'other' };
 
 export default function SavedPlacesPage() {
   const { refreshUser } = useAuth();
@@ -55,7 +55,7 @@ export default function SavedPlacesPage() {
       name: form.name,
       lat: Number(form.lat),
       lng: Number(form.lng),
-      googlePlaceId: form.googlePlaceId || undefined,
+      osmPlaceId: form.osmPlaceId || undefined,
       category: form.category,
     };
     try {
@@ -83,7 +83,7 @@ export default function SavedPlacesPage() {
       name: place.name,
       lat: String(place.lat),
       lng: String(place.lng),
-      googlePlaceId: place.googlePlaceId ?? '',
+      osmPlaceId: place.osmPlaceId ?? '',
       category: place.category,
     });
   };
@@ -176,11 +176,11 @@ export default function SavedPlacesPage() {
             </select>
           </label>
           <label className="block text-xs text-wayfare-textSecondary">
-            Google Place ID (optional)
+            OpenStreetMap feature ID (optional)
             <input
               maxLength={255}
-              value={form.googlePlaceId}
-              onChange={(event) => setForm({ ...form, googlePlaceId: event.target.value })}
+              value={form.osmPlaceId}
+              onChange={(event) => setForm({ ...form, osmPlaceId: event.target.value })}
               className="mt-1 min-h-touch w-full rounded-input border border-wayfare-border px-3 text-sm text-wayfare-text"
             />
           </label>

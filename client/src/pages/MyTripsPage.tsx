@@ -108,7 +108,7 @@ export default function MyTripsPage() {
         ...day,
         places: day.places.filter(
           (existing) =>
-            existing.googlePlaceId !== place.googlePlaceId &&
+            !(place.osmPlaceId && existing.osmPlaceId === place.osmPlaceId) &&
             !(
               existing.name === place.name &&
               existing.lat === place.lat &&

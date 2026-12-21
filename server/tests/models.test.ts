@@ -26,7 +26,7 @@ describe('Step 2: Data models, Zod schemas, indexes, and seed payloads', () => {
       name: 'Powai Lake',
       lat: 19.1269,
       lng: 72.9046,
-      googlePlaceId: 'ChIJpowai',
+      osmPlaceId: 'osm:node:123',
       category: 'lake',
     });
     expect(valid.category).toBe('lake');
@@ -116,7 +116,7 @@ describe('Step 2: Data models, Zod schemas, indexes, and seed payloads', () => {
     expect(userIndexes).toContainEqual({ email: 1 });
 
     const placeIndexes = PlaceSchema.indexes().map(([fields]) => fields);
-    expect(placeIndexes).toContainEqual({ googlePlaceId: 1 });
+    expect(placeIndexes).toContainEqual({ osmPlaceId: 1 });
     expect(placeIndexes).toContainEqual({ lat: 1, lng: 1 });
 
     const tripIndexes = TripSchema.indexes().map(([fields]) => fields);

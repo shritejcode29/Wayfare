@@ -20,7 +20,7 @@ export const placeDefinition = {
     min: -180,
     max: 180,
   },
-  googlePlaceId: {
+  osmPlaceId: {
     type: String,
     trim: true,
     maxlength: 255,
@@ -39,7 +39,7 @@ export const PlaceSchema = new Schema<IPlace>(placeDefinition, {
   timestamps: true,
 });
 
-PlaceSchema.index({ googlePlaceId: 1 }, { unique: true, sparse: true });
+PlaceSchema.index({ osmPlaceId: 1 }, { unique: true, sparse: true });
 PlaceSchema.index({ lat: 1, lng: 1 });
 PlaceSchema.index({ category: 1 });
 
