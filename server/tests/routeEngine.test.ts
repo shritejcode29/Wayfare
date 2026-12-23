@@ -119,6 +119,7 @@ describe('Maharashtra route engine', () => {
           serviceName: 'Verified express',
           operator: 'Official operator',
           mode: 'train',
+          verified: true,
           fromStation: {
             id: 'pune',
             stationKey: 'PUNE',
@@ -188,6 +189,70 @@ describe('Maharashtra route engine', () => {
         route.legs.some((leg) => leg.mode === 'train' && leg.dataConfidence === 'estimated'),
       ),
     ).toBe(true);
+  });
+
+  it('marks an opted-in unverified timetable leg as unverified, not scheduled', async () => {
+    const origin = { name: 'Pune', lat: 18.5204, lng: 73.8567, category: 'origin' as const };
+    const destination = {
+      name: 'Nashik',
+      lat: 19.9975,
+      lng: 73.7898,
+      category: 'destination' as const,
+    };
+    const timetableProvider: TimetableSearchProvider = {
+      findNextDepartures: jest.fn(async () => [
+        {
+          serviceKey: 'unverified-pune-nashik',
+          serviceName: 'Unverified express',
+          operator: 'Sample operator',
+          mode: 'train',
+          verified: false,
+          fromStation: {
+            id: 'pune',
+            stationKey: 'PUNE',
+            name: 'Pune Station',
+            mode: 'train',
+            lat: origin.lat,
+            lng: origin.lng,
+            city: 'Pune',
+          },
+          toStation: {
+            id: 'nashik',
+            stationKey: 'NASHIK',
+            name: 'Nashik Station',
+            mode: 'train',
+            lat: destination.lat,
+            lng: destination.lng,
+            city: 'Nashik',
+          },
+          departureAt: '2027-01-12T03:45:00.000Z',
+          arrivalAt: '2027-01-12T07:30:00.000Z',
+          distanceKm: 164,
+          bookingUrl: 'https://www.irctc.co.in/nget/train-search',
+        },
+      ]),
+    };
+    const engine = new RouteEngineService(fareMap, mockProvider(210), undefined, timetableProvider);
+    const result = await engine.searchRoutes({
+      from: origin,
+      to: destination,
+      date: new Date('2027-01-12'),
+      departureTime: '08:00',
+      travellers: 1,
+      budget: 2000,
+    });
+
+    const unverifiedLeg = result.routes
+      .flatMap((route) => route.legs)
+      .find((leg) => leg.dataConfidence === 'unverified');
+    expect(unverifiedLeg).toMatchObject({
+      dataConfidence: 'unverified',
+      scheduledDepartureAt: '2027-01-12T03:45:00.000Z',
+      scheduledArrivalAt: '2027-01-12T07:30:00.000Z',
+    });
+    expect(
+      result.routes.some((route) => route.legs.some((leg) => leg.dataConfidence === 'scheduled')),
+    ).toBe(false);
   });
 
   it('returns limited coverage outside Maharashtra', async () => {

@@ -117,10 +117,16 @@ export default function RouteCard({
                     className={`rounded-full px-2 py-1 text-[11px] font-medium ${
                       leg.dataConfidence === 'scheduled'
                         ? 'bg-mode-trainBg text-mode-trainText'
-                        : 'bg-wayfare-amberBg text-wayfare-amberText'
+                        : leg.dataConfidence === 'unverified'
+                          ? 'bg-orange-100 text-orange-800 ring-1 ring-orange-300'
+                          : 'bg-wayfare-amberBg text-wayfare-amberText'
                     }`}
                   >
-                    {leg.dataConfidence === 'scheduled' ? 'Scheduled' : 'Estimated'}
+                    {leg.dataConfidence === 'scheduled'
+                      ? 'Scheduled'
+                      : leg.dataConfidence === 'unverified'
+                        ? 'Unverified'
+                        : 'Estimated'}
                   </span>
                   <span className="text-sm font-normal text-wayfare-text">
                     {leg.fromPlace.name} to {leg.toPlace.name}
@@ -139,6 +145,16 @@ export default function RouteCard({
                 <p className="mt-2 text-xs text-wayfare-textSecondary">
                   Departs {formatScheduleTime(leg.scheduledDepartureAt)} · arrives{' '}
                   {formatScheduleTime(leg.scheduledArrivalAt)}
+                </p>
+              )}
+              {leg.scheduledFrequency && (
+                <p className="mt-2 text-xs text-wayfare-textSecondary">
+                  Service hours {leg.scheduledFrequency.firstTrain}–
+                  {leg.scheduledFrequency.lastTrain}
+                  {' · '}Peak every {leg.scheduledFrequency.headwayPeakMin[0]}–
+                  {leg.scheduledFrequency.headwayPeakMin[1]} min
+                  {' · '}Off-peak every {leg.scheduledFrequency.headwayOffPeakMin[0]}–
+                  {leg.scheduledFrequency.headwayOffPeakMin[1]} min
                 </p>
               )}
               {leg.nextDepartures && leg.nextDepartures.length > 0 && (

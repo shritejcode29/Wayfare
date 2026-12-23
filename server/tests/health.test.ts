@@ -106,11 +106,24 @@ describe('Server foundation', () => {
 
     expect(parsed.PORT).toBe(5050);
     expect(parsed.NODE_ENV).toBe('development');
+    expect(parsed.SHOW_UNVERIFIED_TIMETABLES).toBe(false);
     expect(parsed.CORS_ORIGIN).toEqual([
       'http://localhost:5173',
       'https://wayfare.example.com',
       'http://127.0.0.1:5173',
     ]);
+  });
+
+  it('only enables unverified timetables in development and forces them off in production', () => {
+    const secrets = {
+      JWT_ACCESS_SECRET: 'test-access-secret-123456',
+      JWT_REFRESH_SECRET: 'test-refresh-secret-123456',
+      SHOW_UNVERIFIED_TIMETABLES: 'true',
+    };
+
+    expect(parseEnv({ ...secrets, NODE_ENV: 'development' }).SHOW_UNVERIFIED_TIMETABLES).toBe(true);
+    expect(parseEnv({ ...secrets, NODE_ENV: 'production' }).SHOW_UNVERIFIED_TIMETABLES).toBe(false);
+    expect(parseEnv({ ...secrets, NODE_ENV: 'test' }).SHOW_UNVERIFIED_TIMETABLES).toBe(false);
   });
 
   it('reports missing required environment variables with setup instructions', () => {

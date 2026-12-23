@@ -92,7 +92,7 @@ export default function RouteMapCard({ route, explorePlaces, showExplore }: Rout
                 key={`${leg.mode}-${index}`}
                 positions={legPositions}
                 pathOptions={{
-                  color: modeColors[leg.mode] ?? '#0F766E',
+                  color: modeColors[leg.mode] ?? '#4D7C0F',
                   weight: 5,
                   opacity: 0.9,
                 }}
@@ -104,7 +104,7 @@ export default function RouteMapCard({ route, explorePlaces, showExplore }: Rout
               key={`${stop.name}-${index}`}
               center={[stop.lat, stop.lng]}
               radius={8}
-              pathOptions={{ color: '#FFFFFF', fillColor: '#0F766E', fillOpacity: 1, weight: 2 }}
+              pathOptions={{ color: '#FFFFFF', fillColor: '#4D7C0F', fillOpacity: 1, weight: 2 }}
             >
               <Popup>{stop.name}</Popup>
             </CircleMarker>

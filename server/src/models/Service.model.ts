@@ -1,12 +1,14 @@
 import { model, Schema, Types } from 'mongoose';
 import type { TimetableServiceInput } from '../schemas/timetable.schema.js';
 
-export interface IService extends Omit<TimetableServiceInput, 'stops'> {
+export interface IService extends Omit<TimetableServiceInput, 'stops' | 'daysOfOperation'> {
+  daysOfOperation: TimetableServiceInput['daysOfOperation'] | null;
   stops: Array<{
     station: Types.ObjectId;
     sequence: number;
     arrivalTime: string | null;
     departureTime: string | null;
+    arrivalDaysOffset: number;
   }>;
 }
 
@@ -16,6 +18,7 @@ const ServiceStopSchema = new Schema<IService['stops'][number]>(
     sequence: { type: Number, required: true, min: 1 },
     arrivalTime: { type: String, default: null },
     departureTime: { type: String, default: null },
+    arrivalDaysOffset: { type: Number, min: 0, max: 7, default: 0 },
   },
   { _id: false },
 );
@@ -38,12 +41,19 @@ export const ServiceSchema = new Schema<IService>(
     daysOfOperation: {
       type: [String],
       enum: ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'],
-      required: true,
+      required: false,
+      default: undefined,
     },
     fareHint: { type: Number, min: 0 },
     sourceNote: { type: String, required: true, trim: true },
     verified: { type: Boolean, required: true, default: false },
     operatorUrl: { type: String, default: undefined },
+    frequencyBased: { type: Boolean, default: false },
+    firstTrain: { type: String, default: undefined },
+    lastTrain: { type: String, default: undefined },
+    headwayPeakMin: { type: [Number], default: undefined },
+    headwayOffPeakMin: { type: [Number], default: undefined },
+    travelTimeMin: { type: Number, min: 1, max: 1440, default: undefined },
   },
   { timestamps: true },
 );

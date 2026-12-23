@@ -51,7 +51,11 @@ async function bootstrap(): Promise<void> {
   );
   const mapsService = new MapsService(routingProvider, cacheService);
   const transitStopProvider = new OverpassTransitStopProvider(env.OVERPASS_BASE_URL, cacheService);
-  const timetableProvider = new TimetableProvider(undefined, cacheService);
+  const timetableProvider = new TimetableProvider(
+    undefined,
+    cacheService,
+    env.SHOW_UNVERIFIED_TIMETABLES,
+  );
   const routeEngine = new RouteEngineService(
     undefined,
     routingProvider,

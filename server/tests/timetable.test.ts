@@ -1,7 +1,10 @@
 import { Types } from 'mongoose';
 import { ServiceModel, ServiceSchema } from '../src/models/Service.model.js';
 import { StationModel, StationSchema } from '../src/models/Station.model.js';
-import { parseTimetableFile } from '../src/services/timetableImport.service.js';
+import {
+  parseMaharashtraTimetableDraft,
+  parseTimetableFile,
+} from '../src/services/timetableImport.service.js';
 import {
   MongooseTimetableRepository,
   TimetableProvider,
@@ -65,6 +68,37 @@ describe('timetable data', () => {
     });
   });
 
+  it('stores unknown operating days as null instead of rejecting an unverified service', async () => {
+    const service = new ServiceModel({
+      serviceKey: 'unknown-days',
+      operator: 'Sample operator',
+      mode: 'train',
+      name: 'Sample service',
+      stops: [
+        {
+          station: new Types.ObjectId(),
+          sequence: 1,
+          arrivalTime: null,
+          departureTime: '18:35',
+        },
+        {
+          station: new Types.ObjectId(),
+          sequence: 2,
+          arrivalTime: '09:50',
+          departureTime: null,
+          arrivalDaysOffset: 1,
+        },
+      ],
+      daysOfOperation: null,
+      sourceNote: 'Test fixture only',
+      verified: false,
+    });
+
+    await expect(service.validate()).resolves.toBeUndefined();
+    expect(service.daysOfOperation).toBeNull();
+    expect(service.verified).toBe(false);
+  });
+
   it('rejects invalid files with the filename and field-level validation details', () => {
     expect(() => parseTimetableFile('bad.json', '{')).toThrow('bad.json: invalid JSON');
     expect(() => parseTimetableFile('bad.json', JSON.stringify({ formatVersion: 2 }))).toThrow(
@@ -114,17 +148,100 @@ describe('timetable data', () => {
     expect(parsed.services[0].verified).toBe(false);
   });
 
+  it('converts source train, unknown running days, overnight arrival, and metro frequency data', () => {
+    const draft = parseMaharashtraTimetableDraft(
+      'maharashtra-from-pune-timetable.json',
+      JSON.stringify({
+        meta: {
+          title: 'Maharashtra services from Pune',
+          createdOn: '2026-12-23',
+          status: 'UNVERIFIED STARTER DATA',
+          notes: ['Times are local time'],
+        },
+        services: [
+          {
+            id: 'overnight-pune-nagpur',
+            city: 'Nagpur',
+            mode: 'medium',
+            operator: 'Indian Railways',
+            trainNumber: '12129',
+            trainName: 'Example Express',
+            origin: { station: 'Pune Jn', code: 'PUNE' },
+            destination: { station: 'Nagpur Jn', code: 'NGP' },
+            departs: '18:35',
+            arrives: '09:50',
+            arrivesNextDays: 1,
+            runningDays: null,
+            verified: false,
+            checkedOn: null,
+            sources: ['unverified-source'],
+            sourceNote: 'UNVERIFIED source fixture',
+            dataCollectionConfidence: 'medium',
+          },
+          {
+            id: 'pune-metro-frequency',
+            city: 'Pimpri Chinchwad',
+            mode: 'metro',
+            operator: 'Maha Metro',
+            line: 'Purple Line',
+            origin: { station: 'Swargate', code: null },
+            destination: { station: 'PCMC Bhavan', code: null },
+            frequencyBased: true,
+            firstTrain: '06:00',
+            lastTrain: '22:00',
+            headwayPeakMin: [7, 10],
+            headwayOffPeakMin: [10, 15],
+            travelTimeMin: 29,
+            runningDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+            verified: false,
+            checkedOn: null,
+            sources: ['unverified-source'],
+            sourceNote: 'UNVERIFIED frequency fixture',
+            dataCollectionConfidence: 'medium',
+          },
+        ],
+      }),
+    );
+
+    const overnight = draft.services[0];
+    expect(overnight).toMatchObject({
+      mode: 'train',
+      verified: false,
+      daysOfOperation: null,
+      stops: [
+        { departureTime: '18:35', arrivalDaysOffset: 0 },
+        { arrivalTime: '09:50', arrivalDaysOffset: 1 },
+      ],
+    });
+
+    const metro = draft.services[1];
+    expect(metro).toMatchObject({
+      mode: 'metro',
+      verified: false,
+      frequencyBased: true,
+      firstTrain: '06:00',
+      lastTrain: '22:00',
+      headwayPeakMin: [7, 10],
+      headwayOffPeakMin: [10, 15],
+      travelTimeMin: 29,
+      stops: [{ departureTime: null }, { arrivalTime: null }],
+    });
+    expect(draft.services.every((service) => service.verified === false)).toBe(true);
+    expect(draft.servicesByCity).toEqual({ Nagpur: 1, 'Pimpri Chinchwad': 1 });
+  });
+
   it('finds the next verified departure using the nearest origin and destination stations', async () => {
     const repository: TimetableRepository = {
       findNearestStations: jest.fn(async (point) =>
         point.lat < 19 ? [originStation] : [destinationStation],
       ),
-      findVerifiedServices: jest.fn(async () => [
+      findServices: jest.fn(async () => [
         {
           serviceKey: 'VERIFIED-1',
           serviceName: 'Verified express',
           operator: 'Official operator',
           mode: 'train',
+          verified: true,
           daysOfOperation: ['tue'],
           stops: [
             {
@@ -158,16 +275,154 @@ describe('timetable data', () => {
     });
 
     expect(repository.findNearestStations).toHaveBeenCalledTimes(2);
-    expect(repository.findVerifiedServices).toHaveBeenCalledWith([
-      originStation.id,
-      destinationStation.id,
-    ]);
+    expect(repository.findServices).toHaveBeenCalledWith(
+      [originStation.id, destinationStation.id],
+      false,
+    );
     expect(departures).toHaveLength(1);
     expect(departures[0]).toMatchObject({
       serviceName: 'Verified express',
       departureAt: '2027-01-12T03:45:00.000Z',
       arrivalAt: '2027-01-12T07:30:00.000Z',
       bookingUrl: 'https://www.irctc.co.in/nget/train-search',
+    });
+  });
+
+  it('represents verified frequency services without fabricating a departure timestamp', async () => {
+    const repository: TimetableRepository = {
+      findNearestStations: jest.fn(async (point) =>
+        point.lat < 19 ? [originStation] : [destinationStation],
+      ),
+      findServices: jest.fn(async () => [
+        {
+          serviceKey: 'PUNE-METRO',
+          serviceName: 'Purple Line',
+          operator: 'Maha Metro',
+          mode: 'metro',
+          verified: true,
+          operatorUrl: 'https://metro.example.test/',
+          daysOfOperation: ['tue'],
+          frequencyBased: true,
+          firstTrain: '06:00',
+          lastTrain: '22:00',
+          headwayPeakMin: [7, 10],
+          headwayOffPeakMin: [10, 15],
+          travelTimeMin: 29,
+          stops: [
+            {
+              station: originStation,
+              sequence: 1,
+              arrivalTime: null,
+              departureTime: null,
+            },
+            {
+              station: destinationStation,
+              sequence: 2,
+              arrivalTime: null,
+              departureTime: null,
+            },
+          ],
+        },
+      ]),
+    };
+    const provider = new TimetableProvider(repository);
+
+    const departures = await provider.findNextDepartures({
+      origin: {
+        name: 'Pune',
+        lat: originStation.lat,
+        lng: originStation.lng,
+        category: 'origin',
+      },
+      destination: {
+        name: 'Nashik',
+        lat: destinationStation.lat,
+        lng: destinationStation.lng,
+        category: 'destination',
+      },
+      date: new Date('2027-01-12T00:00:00.000Z'),
+      time: '08:00',
+    });
+
+    expect(departures).toHaveLength(1);
+    expect(departures[0]).toMatchObject({
+      durationMin: 29,
+      frequency: {
+        firstTrain: '06:00',
+        lastTrain: '22:00',
+        headwayPeakMin: [7, 10],
+        headwayOffPeakMin: [10, 15],
+      },
+    });
+    expect(departures[0].departureAt).toBeUndefined();
+    expect(departures[0].arrivalAt).toBeUndefined();
+  });
+
+  it('uses unverified departures only when the development override is enabled', async () => {
+    const service = {
+      serviceKey: 'UNVERIFIED-1',
+      serviceName: 'Unverified express',
+      operator: 'Sample operator',
+      mode: 'train' as const,
+      verified: false,
+      daysOfOperation: ['tue'],
+      stops: [
+        {
+          station: originStation,
+          sequence: 1,
+          arrivalTime: null,
+          departureTime: '09:15',
+        },
+        {
+          station: destinationStation,
+          sequence: 2,
+          arrivalTime: '13:00',
+          departureTime: null,
+        },
+      ],
+    };
+    const repository: TimetableRepository = {
+      findNearestStations: jest.fn(async (point) =>
+        point.lat < 19 ? [originStation] : [destinationStation],
+      ),
+      findServices: jest.fn(async (_stationIds, includeUnverified) =>
+        includeUnverified ? [service] : [],
+      ),
+    };
+    const input = {
+      origin: {
+        name: 'Pune',
+        lat: originStation.lat,
+        lng: originStation.lng,
+        category: 'origin' as const,
+      },
+      destination: {
+        name: 'Nashik',
+        lat: destinationStation.lat,
+        lng: destinationStation.lng,
+        category: 'destination' as const,
+      },
+      date: new Date('2027-01-12T00:00:00.000Z'),
+      time: '08:00',
+    };
+
+    const defaultProvider = new TimetableProvider(repository);
+    expect(await defaultProvider.findNextDepartures(input)).toEqual([]);
+    expect(repository.findServices).toHaveBeenLastCalledWith(
+      [originStation.id, destinationStation.id],
+      false,
+    );
+
+    const developmentProvider = new TimetableProvider(repository, undefined, true);
+    const departures = await developmentProvider.findNextDepartures(input);
+    expect(repository.findServices).toHaveBeenLastCalledWith(
+      [originStation.id, destinationStation.id],
+      true,
+    );
+    expect(departures[0]).toMatchObject({
+      serviceName: 'Unverified express',
+      verified: false,
+      departureAt: '2027-01-12T03:45:00.000Z',
     });
   });
 
@@ -186,7 +441,7 @@ describe('timetable data', () => {
 
     try {
       await repository.findNearestStations({ lat: originStation.lat, lng: originStation.lng });
-      await repository.findVerifiedServices([new Types.ObjectId().toString()]);
+      await repository.findServices([new Types.ObjectId().toString()], false);
 
       expect(stationFind).toHaveBeenCalledWith({
         location: {
@@ -202,6 +457,12 @@ describe('timetable data', () => {
       expect(stationQuery.limit).toHaveBeenCalledWith(8);
       expect(serviceFind).toHaveBeenCalledWith({
         verified: true,
+        'stops.station': { $in: [expect.any(Types.ObjectId)] },
+      });
+
+      await repository.findServices([new Types.ObjectId().toString()], true);
+      expect(serviceFind).toHaveBeenLastCalledWith({
+        verified: { $in: [true, false] },
         'stops.station': { $in: [expect.any(Types.ObjectId)] },
       });
     } finally {

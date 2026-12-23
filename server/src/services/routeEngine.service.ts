@@ -145,11 +145,14 @@ function makeScheduledLeg(
   fareMap: FareConfigMap,
   nextDepartures: ScheduledDeparture[],
 ): ILeg {
-  const durationMin = Math.max(
-    1,
-    Math.round((Date.parse(departure.arrivalAt) - Date.parse(departure.departureAt)) / 60000),
-  );
   const metrics = computeLegMetrics(departure.distanceKm, fareMap[departure.mode]);
+  const durationMin =
+    departure.departureAt && departure.arrivalAt
+      ? Math.max(
+          1,
+          Math.round((Date.parse(departure.arrivalAt) - Date.parse(departure.departureAt)) / 60000),
+        )
+      : (departure.durationMin ?? metrics.durationMin);
   return {
     mode: departure.mode,
     fromPlace: {
@@ -184,14 +187,20 @@ function makeScheduledLeg(
         category: 'transit',
       },
     ),
-    dataConfidence: 'scheduled',
-    scheduledDepartureAt: departure.departureAt,
-    scheduledArrivalAt: departure.arrivalAt,
-    nextDepartures: nextDepartures.slice(0, 3).map((next) => ({
-      departureAt: next.departureAt,
-      arrivalAt: next.arrivalAt,
-      serviceName: next.serviceName,
-    })),
+    dataConfidence: departure.verified ? 'scheduled' : 'unverified',
+    ...(departure.departureAt ? { scheduledDepartureAt: departure.departureAt } : {}),
+    ...(departure.arrivalAt ? { scheduledArrivalAt: departure.arrivalAt } : {}),
+    ...(departure.frequency ? { scheduledFrequency: departure.frequency } : {}),
+    nextDepartures: nextDepartures
+      .filter((next): next is ScheduledDeparture & { departureAt: string; arrivalAt: string } =>
+        Boolean(next.departureAt && next.arrivalAt && next.verified === departure.verified),
+      )
+      .slice(0, 3)
+      .map((next) => ({
+        departureAt: next.departureAt,
+        arrivalAt: next.arrivalAt,
+        serviceName: next.serviceName,
+      })),
     bookingUrl: departure.bookingUrl,
   };
 }

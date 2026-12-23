@@ -22,12 +22,20 @@ export interface ScheduledDeparture {
   serviceName: string;
   operator: string;
   mode: 'train' | 'bus' | 'metro';
+  verified: boolean;
   fromStation: TimetableStation;
   toStation: TimetableStation;
-  departureAt: string;
-  arrivalAt: string;
+  departureAt?: string;
+  arrivalAt?: string;
   distanceKm: number;
   bookingUrl: string;
+  durationMin?: number;
+  frequency?: {
+    firstTrain: string;
+    lastTrain: string;
+    headwayPeakMin: [number, number];
+    headwayOffPeakMin: [number, number];
+  };
 }
 
 export interface TimetableSearchInput {
@@ -43,19 +51,30 @@ export interface TimetableSearchProvider {
 
 export interface TimetableRepository {
   findNearestStations(point: Pick<IPlace, 'lat' | 'lng'>): Promise<TimetableStation[]>;
-  findVerifiedServices(stationIds: string[]): Promise<
+  findServices(
+    stationIds: string[],
+    includeUnverified: boolean,
+  ): Promise<
     Array<{
       serviceKey: string;
       serviceName: string;
       operator: string;
       mode: 'train' | 'bus' | 'metro';
+      verified: boolean;
       operatorUrl?: string;
-      daysOfOperation: string[];
+      daysOfOperation: string[] | null;
+      frequencyBased?: boolean;
+      firstTrain?: string;
+      lastTrain?: string;
+      headwayPeakMin?: [number, number];
+      headwayOffPeakMin?: [number, number];
+      travelTimeMin?: number;
       stops: Array<{
         station: TimetableStation;
         sequence: number;
         arrivalTime: string | null;
         departureTime: string | null;
+        arrivalDaysOffset?: number;
       }>;
     }>
   >;
@@ -94,7 +113,7 @@ function findBookingUrl(mode: 'train' | 'bus' | 'metro', operatorUrl?: string): 
   return mode === 'metro' ? operatorUrl : BOOKING_URLS[mode];
 }
 
-function cacheKey(input: TimetableSearchInput): string {
+function cacheKey(input: TimetableSearchInput, includeUnverified: boolean): string {
   const serialized = [
     input.origin.lat.toFixed(4),
     input.origin.lng.toFixed(4),
@@ -103,7 +122,10 @@ function cacheKey(input: TimetableSearchInput): string {
     indiaDateString(input.date),
     input.time,
   ].join(':');
-  return `timetable:departures:v1:${crypto.createHash('sha256').update(serialized).digest('hex')}`;
+  return `timetable:departures:v2:${includeUnverified ? 'all' : 'verified'}:${crypto
+    .createHash('sha256')
+    .update(serialized)
+    .digest('hex')}`;
 }
 
 export class MongooseTimetableRepository implements TimetableRepository {
@@ -131,10 +153,10 @@ export class MongooseTimetableRepository implements TimetableRepository {
     }));
   }
 
-  async findVerifiedServices(stationIds: string[]) {
+  async findServices(stationIds: string[], includeUnverified: boolean) {
     const ids = stationIds.map((id) => new Types.ObjectId(id));
     const services = await ServiceModel.find({
-      verified: true,
+      verified: includeUnverified ? { $in: [true, false] } : true,
       'stops.station': { $in: ids },
     })
       .populate({
@@ -147,13 +169,21 @@ export class MongooseTimetableRepository implements TimetableRepository {
           name: string;
           operator: string;
           mode: 'train' | 'bus' | 'metro';
+          verified: boolean;
           operatorUrl?: string;
-          daysOfOperation: string[];
+          daysOfOperation: string[] | null;
+          frequencyBased?: boolean;
+          firstTrain?: string;
+          lastTrain?: string;
+          headwayPeakMin?: [number, number];
+          headwayOffPeakMin?: [number, number];
+          travelTimeMin?: number;
           stops: Array<{
             station: TimetableStation & { _id: Types.ObjectId };
             sequence: number;
             arrivalTime: string | null;
             departureTime: string | null;
+            arrivalDaysOffset?: number;
           }>;
         }>
       >();
@@ -163,13 +193,21 @@ export class MongooseTimetableRepository implements TimetableRepository {
       serviceName: service.name,
       operator: service.operator,
       mode: service.mode,
+      verified: service.verified,
       operatorUrl: service.operatorUrl,
       daysOfOperation: service.daysOfOperation,
+      frequencyBased: service.frequencyBased,
+      firstTrain: service.firstTrain,
+      lastTrain: service.lastTrain,
+      headwayPeakMin: service.headwayPeakMin as [number, number] | undefined,
+      headwayOffPeakMin: service.headwayOffPeakMin as [number, number] | undefined,
+      travelTimeMin: service.travelTimeMin,
       stops: service.stops.map((stop) => ({
         station: { ...stop.station, id: stop.station._id.toString() },
         sequence: stop.sequence,
         arrivalTime: stop.arrivalTime,
         departureTime: stop.departureTime,
+        arrivalDaysOffset: stop.arrivalDaysOffset,
       })),
     }));
   }
@@ -179,10 +217,11 @@ export class TimetableProvider implements TimetableSearchProvider {
   constructor(
     private readonly repository: TimetableRepository = new MongooseTimetableRepository(),
     private readonly cache?: CacheService,
+    private readonly showUnverifiedTimetables = false,
   ) {}
 
   async findNextDepartures(input: TimetableSearchInput): Promise<ScheduledDeparture[]> {
-    const key = cacheKey(input);
+    const key = cacheKey(input, this.showUnverifiedTimetables);
     const cached = await this.cache?.get<ScheduledDeparture[]>(key);
     if (cached) return cached;
 
@@ -196,7 +235,7 @@ export class TimetableProvider implements TimetableSearchProvider {
     }
 
     const stationIds = [...new Set([...originStations, ...destinationStations].map((s) => s.id))];
-    const services = await this.repository.findVerifiedServices(stationIds);
+    const services = await this.repository.findServices(stationIds, this.showUnverifiedTimetables);
     const origins = new Set(originStations.map((station) => station.id));
     const destinations = new Set(destinationStations.map((station) => station.id));
     const firstDate = indiaDateString(input.date);
@@ -204,30 +243,77 @@ export class TimetableProvider implements TimetableSearchProvider {
     const results: ScheduledDeparture[] = [];
 
     for (const service of services) {
+      if (!service.daysOfOperation) continue;
       const stops = [...service.stops].sort((a, b) => a.sequence - b.sequence);
       for (let fromIndex = 0; fromIndex < stops.length - 1; fromIndex += 1) {
         const fromStop = stops[fromIndex];
-        if (!origins.has(fromStop.station.id) || !fromStop.departureTime) continue;
+        if (!origins.has(fromStop.station.id)) continue;
         for (let toIndex = fromIndex + 1; toIndex < stops.length; toIndex += 1) {
           const toStop = stops[toIndex];
-          if (!destinations.has(toStop.station.id) || !toStop.arrivalTime) continue;
+          if (!destinations.has(toStop.station.id)) continue;
           const bookingUrl = findBookingUrl(service.mode, service.operatorUrl);
           if (!bookingUrl) continue;
 
+          if (service.frequencyBased) {
+            if (
+              !service.firstTrain ||
+              !service.lastTrain ||
+              !service.headwayPeakMin ||
+              !service.headwayOffPeakMin ||
+              !service.travelTimeMin
+            ) {
+              continue;
+            }
+            for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
+              const serviceDate = addDays(firstDate, dayOffset);
+              if (!service.daysOfOperation.includes(weekdayFor(serviceDate))) continue;
+              if (
+                dayOffset === 0 &&
+                (input.time < service.firstTrain || input.time > service.lastTrain)
+              ) {
+                continue;
+              }
+              results.push({
+                serviceKey: service.serviceKey,
+                serviceName: service.serviceName,
+                operator: service.operator,
+                mode: service.mode,
+                verified: service.verified,
+                fromStation: fromStop.station,
+                toStation: toStop.station,
+                distanceKm: Math.round(haversineKm(fromStop.station, toStop.station) * 10) / 10,
+                bookingUrl,
+                durationMin: service.travelTimeMin,
+                frequency: {
+                  firstTrain: service.firstTrain,
+                  lastTrain: service.lastTrain,
+                  headwayPeakMin: service.headwayPeakMin,
+                  headwayOffPeakMin: service.headwayOffPeakMin,
+                },
+              });
+              break;
+            }
+            continue;
+          }
+
+          if (!fromStop.departureTime || !toStop.arrivalTime) continue;
           for (let dayOffset = 0; dayOffset < 7; dayOffset += 1) {
             const serviceDate = addDays(firstDate, dayOffset);
             if (!service.daysOfOperation.includes(weekdayFor(serviceDate))) continue;
             const departureAt = toIndiaIso(serviceDate, fromStop.departureTime);
             if (departureAt < requestedInstant) continue;
 
-            const arrivalDate =
-              toStop.arrivalTime < fromStop.departureTime ? addDays(serviceDate, 1) : serviceDate;
+            const arrivalDate = addDays(
+              serviceDate,
+              toStop.arrivalDaysOffset ?? (toStop.arrivalTime < fromStop.departureTime ? 1 : 0),
+            );
             const arrivalAt = toIndiaIso(arrivalDate, toStop.arrivalTime);
             const result: ScheduledDeparture = {
               serviceKey: service.serviceKey,
               serviceName: service.serviceName,
               operator: service.operator,
               mode: service.mode,
+              verified: service.verified,
               fromStation: fromStop.station,
               toStation: toStop.station,
               departureAt,
@@ -249,7 +335,9 @@ export class TimetableProvider implements TimetableSearchProvider {
     }
 
     const departures = results
-      .sort((a, b) => a.departureAt.localeCompare(b.departureAt))
+      .sort((a, b) =>
+        (a.departureAt ?? requestedInstant).localeCompare(b.departureAt ?? requestedInstant),
+      )
       .slice(0, NEXT_DEPARTURES_LIMIT);
     await this.cache?.set(key, departures, CACHE_TTL_SECONDS);
     return departures;

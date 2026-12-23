@@ -26,11 +26,16 @@ export default function Header() {
   return (
     <header className="border-b border-wayfare-mintBorder/70 bg-wayfare-surface/95 backdrop-blur-sm">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <Link to="/" className="flex min-h-touch items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-input bg-wayfare-teal text-sm font-semibold text-white">
-            W
+        <Link to="/" aria-label="Wayfare home" className="flex min-h-touch items-center gap-4">
+          <img
+            src="/wayfare-mark.png"
+            alt=""
+            aria-hidden="true"
+            className="h-11 w-11 shrink-0 object-contain"
+          />
+          <span className="font-cabin text-2xl font-bold tracking-tight text-wayfare-greenAccent">
+            Wayfare
           </span>
-          <span className="text-xl font-bold tracking-tight text-wayfare-teal">Wayfare</span>
         </Link>
 
         <nav aria-label="Main navigation" className="flex flex-wrap items-center gap-1 sm:gap-2">

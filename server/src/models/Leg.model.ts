@@ -2,6 +2,16 @@ import { Schema } from 'mongoose';
 import { type ILeg, TRANSPORT_MODES } from '../types/domain.js';
 import { EmbeddedPlaceSchema } from './Place.model.js';
 
+const ScheduledFrequencySchema = new Schema(
+  {
+    firstTrain: { type: String, required: true },
+    lastTrain: { type: String, required: true },
+    headwayPeakMin: { type: [Number], required: true },
+    headwayOffPeakMin: { type: [Number], required: true },
+  },
+  { _id: false },
+);
+
 export const LegSchema = new Schema<ILeg>(
   {
     mode: {
@@ -60,7 +70,7 @@ export const LegSchema = new Schema<ILeg>(
     },
     dataConfidence: {
       type: String,
-      enum: ['provider', 'scheduled', 'estimated'],
+      enum: ['provider', 'scheduled', 'unverified', 'estimated'],
       required: true,
       default: 'estimated',
     },
@@ -77,6 +87,10 @@ export const LegSchema = new Schema<ILeg>(
           { _id: false },
         ),
       ],
+      default: undefined,
+    },
+    scheduledFrequency: {
+      type: ScheduledFrequencySchema,
       default: undefined,
     },
     bookingUrl: { type: String, default: undefined },

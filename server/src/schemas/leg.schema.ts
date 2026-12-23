@@ -17,7 +17,9 @@ export const legSchema = z
       .max(5, 'Comfort score must be 1-5'),
     switchableModes: z.array(z.enum(TRANSPORT_MODES)).default([]),
     polyline: z.string().optional(),
-    dataConfidence: z.enum(['provider', 'scheduled', 'estimated']).default('estimated'),
+    dataConfidence: z
+      .enum(['provider', 'scheduled', 'unverified', 'estimated'])
+      .default('estimated'),
     scheduledDepartureAt: z.string().datetime({ offset: true }).optional(),
     scheduledArrivalAt: z.string().datetime({ offset: true }).optional(),
     nextDepartures: z
@@ -29,6 +31,14 @@ export const legSchema = z
         }),
       )
       .max(3)
+      .optional(),
+    scheduledFrequency: z
+      .object({
+        firstTrain: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        lastTrain: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+        headwayPeakMin: z.tuple([z.number().int().positive(), z.number().int().positive()]),
+        headwayOffPeakMin: z.tuple([z.number().int().positive(), z.number().int().positive()]),
+      })
       .optional(),
     bookingUrl: z.string().url().optional(),
   })

@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  SHOW_UNVERIFIED_TIMETABLES: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   CORS_ORIGIN: z
     .string()
@@ -67,6 +71,7 @@ export function parseEnv(rawEnv: Record<string, string | undefined>): EnvConfig 
   }
 
   const env = result.data;
+  env.SHOW_UNVERIFIED_TIMETABLES = env.NODE_ENV === 'development' && env.SHOW_UNVERIFIED_TIMETABLES;
   if (env.NODE_ENV === 'development') {
     env.CORS_ORIGIN = [
       ...new Set([...env.CORS_ORIGIN, 'http://localhost:5173', 'http://127.0.0.1:5173']),

@@ -1,0 +1,806 @@
+{
+  "meta": {
+    "title": "Maharashtra services from Pune (starter set)",
+    "createdOn": "2026-12-23",
+    "status": "UNVERIFIED STARTER DATA",
+    "howToUse": "Check each service against NTES/IRCTC (trains) or Maha Metro (metro). Fix any differences, then set verified=true and checkedOn=<date>. Never show unverified services as scheduled.",
+    "notes": [
+      "Times are 24-hour local time.",
+      "arrivesNextDays=1 means arrival is the next calendar day.",
+      "runningDays=null means days were not found.",
+      "Only origin and destination stops are included; intermediate stops are not."
+    ]
+  },
+  "services": [
+    {
+      "id": "12124-pune-mumbai",
+      "city": "Mumbai",
+      "mode": "high",
+      "operator": "Indian Railways",
+      "trainNumber": "12124",
+      "trainName": "Deccan Queen",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Mumbai CSMT",
+        "code": "CSMT"
+      },
+      "departs": "07:15",
+      "arrives": "10:25",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo",
+        "confirmtkt"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Same times on several sites. Reports of cancellations after a Lonavala landslide; check current status.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12126-pune-mumbai",
+      "city": "Mumbai",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "12126",
+      "trainName": "Pragati Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Mumbai CSMT",
+        "code": "CSMT"
+      },
+      "departs": "07:50",
+      "arrives": "11:25",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt",
+        "ixigo"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. CONFLICT: ixigo lists departure 07:45, confirmtkt lists 07:50.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12128-pune-mumbai",
+      "city": "Mumbai",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "12128",
+      "trainName": "Pune-CSMT Intercity Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Mumbai CSMT",
+        "code": "CSMT"
+      },
+      "departs": "17:55",
+      "arrives": "21:05",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Single source.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "11010-pune-mumbai",
+      "city": "Mumbai",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "11010",
+      "trainName": "Sinhagad Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Mumbai CSMT",
+        "code": "CSMT"
+      },
+      "departs": "06:05",
+      "arrives": "09:55",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Single source.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "22226-pune-mumbai",
+      "city": "Mumbai",
+      "mode": "low",
+      "operator": "Indian Railways",
+      "trainNumber": "22226",
+      "trainName": "CSMT Vande Bharat (Pune to CSMT)",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Mumbai CSMT",
+        "code": "CSMT"
+      },
+      "departs": "09:20",
+      "arrives": "12:35",
+      "arrivesNextDays": 0,
+      "runningDays": null,
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "easemytrip"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Running days NOT found. Date on source page was Oct 2025, so re-check time and days.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "26101-pune-nagpur",
+      "city": "Nagpur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "26101",
+      "trainName": "Ajni Vande Bharat",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Ajni (Nagpur)",
+        "code": "AJNI"
+      },
+      "departs": "06:25",
+      "arrives": "18:25",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Sun",
+        "Mon",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "easemytrip",
+        "etrain"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Ends at Ajni, a Nagpur station, not Nagpur Jn. Running days from etrain (appears to skip Tuesday). Check.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12129-pune-nagpur",
+      "city": "Nagpur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "12129",
+      "trainName": "Azad Hind Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Nagpur Jn",
+        "code": "NGP"
+      },
+      "departs": "18:35",
+      "arrives": "09:50",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "cleartrip",
+        "easemytrip"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. ",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "11039-pune-nagpur",
+      "city": "Nagpur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "11039",
+      "trainName": "Maharashtra Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Nagpur Jn",
+        "code": "NGP"
+      },
+      "departs": "22:20",
+      "arrives": "15:25",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "cleartrip"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Slowest option, about 17 h.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12113-pune-nagpur",
+      "city": "Nagpur",
+      "mode": "low",
+      "operator": "Indian Railways",
+      "trainNumber": "12113",
+      "trainName": "Nagpur Garib Rath",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Nagpur Jn",
+        "code": "NGP"
+      },
+      "departs": "17:35",
+      "arrives": "09:10",
+      "arrivesNextDays": 1,
+      "runningDays": null,
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Running days NOT found. Departure time equals 12135, so confirm both.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12135-pune-nagpur",
+      "city": "Nagpur",
+      "mode": "low",
+      "operator": "Indian Railways",
+      "trainNumber": "12135",
+      "trainName": "Pune-Nagpur Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Nagpur Jn",
+        "code": "NGP"
+      },
+      "departs": "17:35",
+      "arrives": "09:20",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Tue",
+        "Thu",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo",
+        "goibibo"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Goibibo lists run days as MTWTFSS; ixigo says Tue/Thu/Sun. Confirm.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12169-pune-solapur",
+      "city": "Solapur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "12169",
+      "trainName": "Solapur Intercity (Pune to Solapur)",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Solapur Jn",
+        "code": "SUR"
+      },
+      "departs": "09:30",
+      "arrives": "13:25",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. ",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "11301-pune-solapur",
+      "city": "Solapur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "11301",
+      "trainName": "Udyan Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Solapur Jn",
+        "code": "SUR"
+      },
+      "departs": "11:45",
+      "arrives": "15:35",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. ",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "22159-pune-solapur",
+      "city": "Solapur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "22159",
+      "trainName": "CSMT-Chennai Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Solapur Jn",
+        "code": "SUR"
+      },
+      "departs": "16:25",
+      "arrives": "19:55",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. ",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12157-pune-solapur",
+      "city": "Solapur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "12157",
+      "trainName": "Hutatma Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Solapur Jn",
+        "code": "SUR"
+      },
+      "departs": "17:55",
+      "arrives": "21:40",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt",
+        "cleartrip",
+        "easemytrip"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. CONFLICT: other sites list 17:50 to 21:30.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "12115-pune-solapur",
+      "city": "Solapur",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "12115",
+      "trainName": "Siddheshwar Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Solapur Jn",
+        "code": "SUR"
+      },
+      "departs": "02:20",
+      "arrives": "06:45",
+      "arrivesNextDays": 0,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Early-morning departure.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "11025-pune-amravati",
+      "city": "Amravati",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "11025",
+      "trainName": "Pune-Amravati Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Amravati",
+        "code": "AMI"
+      },
+      "departs": "11:05",
+      "arrives": "01:05",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo",
+        "railyatri"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Only daily direct train found.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "22117-pune-amravati",
+      "city": "Amravati",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "22117",
+      "trainName": "Pune-Amravati AC SF Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Amravati",
+        "code": "AMI"
+      },
+      "departs": "22:00",
+      "arrives": "11:00",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Wed"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "makemytrip",
+        "ixigo",
+        "railyatri"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Weekly.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "11405-pune-amravati",
+      "city": "Amravati",
+      "mode": "low",
+      "operator": "Indian Railways",
+      "trainNumber": "11405",
+      "trainName": "Pune-Amravati Express (weekly)",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Amravati",
+        "code": "AMI"
+      },
+      "departs": "22:45",
+      "arrives": "17:30",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Fri",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "railyatri"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. CONFLICT: departure listed as 22:45, 22:55 and 22:00 on different sites.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "01403-pune-amravati",
+      "city": "Amravati",
+      "mode": "low",
+      "operator": "Indian Railways",
+      "trainNumber": "01403",
+      "trainName": "Pune-Amravati Special",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Amravati",
+        "code": "AMI"
+      },
+      "departs": "19:55",
+      "arrives": "04:59",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Sat"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Special train, may not run every season.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "17613-pune-nanded",
+      "city": "Nanded",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "17613",
+      "trainName": "Panvel-Nanded Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Hazur Sahib Nanded",
+        "code": "NED"
+      },
+      "departs": "19:20",
+      "arrives": "08:45",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "confirmtkt",
+        "ixigo"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Originates at Panvel, passes Pune.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "17629-pune-nanded",
+      "city": "Nanded",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "17629",
+      "trainName": "Pune-Nanded Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Hazur Sahib Nanded",
+        "code": "NED"
+      },
+      "departs": "21:35",
+      "arrives": "10:20",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "ixigo",
+        "redbus",
+        "erail"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. CONFLICT: confirmtkt lists departure 21:50. Also listed as Hadapsar-Nanded 12729 (22:00, Mon/Wed) on one site; unresolved whether same service.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "17629-pune-chhatrapati-sambhajinagar",
+      "city": "Chhatrapati Sambhajinagar",
+      "mode": "medium",
+      "operator": "Indian Railways",
+      "trainNumber": "17629",
+      "trainName": "Pune-Nanded Express",
+      "origin": {
+        "station": "Pune Jn",
+        "code": "PUNE"
+      },
+      "destination": {
+        "station": "Chhatrapati Sambhajinagar (Aurangabad)",
+        "code": "CPSN"
+      },
+      "departs": "21:35",
+      "arrives": "05:05",
+      "arrivesNextDays": 1,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "erail",
+        "nativeplanet"
+      ],
+      "sourceNote": "UNVERIFIED. Collected from train-information websites on 23 Dec 2026. Verify on NTES/IRCTC before setting verified=true. Only daily direct train found. Station code may appear as AWB on older sources. Consider adding MSRTC buses for this city.",
+      "dataCollectionConfidence": "medium"
+    },
+    {
+      "id": "pune-metro-purple-line-pcmc",
+      "city": "Pimpri Chinchwad",
+      "mode": "metro",
+      "operator": "Maha Metro (Pune Metro)",
+      "line": "Purple Line",
+      "origin": {
+        "station": "Swargate",
+        "code": null
+      },
+      "destination": {
+        "station": "PCMC Bhavan",
+        "code": null
+      },
+      "frequencyBased": true,
+      "firstTrain": "06:00",
+      "lastTrain": "22:00",
+      "headwayPeakMin": [
+        7,
+        10
+      ],
+      "headwayOffPeakMin": [
+        10,
+        15
+      ],
+      "travelTimeMin": 29,
+      "runningDays": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri",
+        "Sat",
+        "Sun"
+      ],
+      "verified": false,
+      "checkedOn": null,
+      "sources": [
+        "yometro",
+        "nobroker"
+      ],
+      "sourceNote": "UNVERIFIED. CONFLICT: some sources say last train 22:00, others 23:00; some list first train at Swargate as 06:36. Check Maha Metro official site. Pimpri/Chinchwad railway local trains not included.",
+      "dataCollectionConfidence": "medium"
+    }
+  ]
+}

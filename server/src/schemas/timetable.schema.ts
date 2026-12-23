@@ -8,6 +8,9 @@ const clockTimeSchema = z
   .string()
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Time must use 24-hour HH:mm format');
 const optionalClockTimeSchema = clockTimeSchema.nullable();
+const headwaySchema = z
+  .tuple([z.number().int().min(1).max(180), z.number().int().min(1).max(180)])
+  .refine(([min, max]) => min <= max, 'Headway range minimum must not exceed its maximum');
 
 export const timetableStationSchema = z.object({
   stationKey: stationKeySchema,
@@ -28,6 +31,7 @@ export const timetableServiceStopSchema = z.object({
   sequence: z.number().int().min(1),
   arrivalTime: optionalClockTimeSchema,
   departureTime: optionalClockTimeSchema,
+  arrivalDaysOffset: z.number().int().min(0).max(7).default(0),
 });
 
 export const timetableServiceSchema = z
@@ -38,7 +42,7 @@ export const timetableServiceSchema = z
     number: z.string().trim().max(40).optional(),
     name: z.string().trim().min(1).max(160),
     stops: z.array(timetableServiceStopSchema).min(2),
-    daysOfOperation: z.array(z.enum(TIMETABLE_DAYS)).min(1),
+    daysOfOperation: z.array(z.enum(TIMETABLE_DAYS)).min(1).nullable(),
     fareHint: z.number().min(0).optional(),
     sourceNote: z.string().trim().min(1).max(1000),
     verified: z.boolean().default(false),
@@ -47,6 +51,12 @@ export const timetableServiceSchema = z
       .url()
       .refine((value) => value.startsWith('https://'))
       .optional(),
+    frequencyBased: z.boolean().optional(),
+    firstTrain: clockTimeSchema.optional(),
+    lastTrain: clockTimeSchema.optional(),
+    headwayPeakMin: headwaySchema.optional(),
+    headwayOffPeakMin: headwaySchema.optional(),
+    travelTimeMin: z.number().int().min(1).max(1440).optional(),
   })
   .superRefine((service, context) => {
     const sequences = service.stops.map((stop) => stop.sequence);
@@ -61,14 +71,44 @@ export const timetableServiceSchema = z
       });
     }
 
-    if (
+    if (service.frequencyBased) {
+      if (service.mode !== 'metro') {
+        context.addIssue({
+          code: 'custom',
+          path: ['mode'],
+          message: 'Frequency-based service is currently supported for metro only',
+        });
+      }
+      if (
+        !service.firstTrain ||
+        !service.lastTrain ||
+        !service.headwayPeakMin ||
+        !service.headwayOffPeakMin ||
+        !service.travelTimeMin
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path: ['frequencyBased'],
+          message:
+            'Frequency-based services require firstTrain, lastTrain, both headway ranges, and travelTimeMin',
+        });
+      }
+      if (service.stops.some((stop) => stop.arrivalTime !== null || stop.departureTime !== null)) {
+        context.addIssue({
+          code: 'custom',
+          path: ['stops'],
+          message:
+            'Frequency-based services use service hours and must not contain fixed stop times',
+        });
+      }
+    } else if (
       service.verified &&
-      service.stops.some((stop) => stop.arrivalTime === null || stop.departureTime === null)
+      (!service.stops[0]?.departureTime || !service.stops[service.stops.length - 1]?.arrivalTime)
     ) {
       context.addIssue({
         code: 'custom',
         path: ['stops'],
-        message: 'Verified services require arrival and departure times at every stop',
+        message: 'Verified services require an origin departure and destination arrival time',
       });
     }
     if (service.verified && service.mode === 'metro' && !service.operatorUrl) {

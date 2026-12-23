@@ -29,7 +29,7 @@ export interface RouteLeg {
   comfortScore: number;
   switchableModes: TransportMode[];
   polyline?: string;
-  dataConfidence?: 'provider' | 'scheduled' | 'estimated';
+  dataConfidence?: 'provider' | 'scheduled' | 'unverified' | 'estimated';
   scheduledDepartureAt?: string;
   scheduledArrivalAt?: string;
   nextDepartures?: Array<{
@@ -37,6 +37,12 @@ export interface RouteLeg {
     arrivalAt: string;
     serviceName: string;
   }>;
+  scheduledFrequency?: {
+    firstTrain: string;
+    lastTrain: string;
+    headwayPeakMin: [number, number];
+    headwayOffPeakMin: [number, number];
+  };
   bookingUrl?: string;
 }
 
